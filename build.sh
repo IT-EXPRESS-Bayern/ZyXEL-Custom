@@ -44,6 +44,8 @@ fetch https://github.com/u-boot/u-boot/archive/refs/tags/v$UB_VER.tar.gz ub.tar.
 
 # --- Root-Dateisystem ---
 rm -rf "$R"; cp -a "$TOP/rootfs" "$R"
+# Git speichert keine leeren Ordner: Einhaengepunkte hier anlegen
+for d in proc sys dev tmp mnt opt root run var cfg; do mkdir -p "$R/$d"; done
 make -s -C busybox-$BB_VER CROSS_COMPILE=$CROSS CONFIG_PREFIX="$R" install
 install -m755 dropbear-$DB_VER/dropbearmulti "$R/bin/dropbearmulti"
 for p in dropbear dbclient dropbearkey scp ssh; do ln -sf dropbearmulti "$R/bin/$p"; done
