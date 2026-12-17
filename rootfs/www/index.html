@@ -269,7 +269,7 @@ const $=id=>document.getElementById(id),val=id=>$(id).value,esc=s=>String(s??'')
 const ic=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
 const TABS=[['dash','Übersicht',1],['disk','Speicher',1],['net','Netzwerk'],['pkg','Dienste',1],['hw','Hardware'],['sys','System',1],['clu','Verbund'],['term','Terminal'],['log','Protokoll']];
 const M=()=>document.documentElement.dataset.m,VT=()=>TABS.filter(t=>t[2]||M()=='expert');document.documentElement.dataset.m=localStorage.m||'simple';
-const REC=[['ksmbd-tools','Windows-Freigaben (SMB)'],['minidlna','Medienserver für TV (DLNA)'],['wireguard-tools','VPN von unterwegs'],['rsync','Backups zu einem Server'],['htop','Prozesse ansehen'],['transmission-daemon','BitTorrent']];
+const REC=[['minidlna','Medienserver für TV (DLNA)'],['wireguard-tools','VPN von unterwegs'],['rsync','Backups zu einem Server'],['htop','Prozesse ansehen'],['transmission-daemon','BitTorrent']];
 let S=null,C={},cwd='/',hist=[],hi=0,LOG='',last=null;const H={rx:[],tx:[],cpu:[]},N=60;
 /* --- Basis --- */
 function toast(m,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=m;$('toasts').append(t);setTimeout(()=>t.remove(),5500)}
@@ -402,7 +402,7 @@ function setMode(m){document.documentElement.dataset.m=m;localStorage.m=m;docume
 function renderFiles(){const ip=(S.ip4||'').split('/')[0];
  $('files').innerHTML=S.smb?`<h3>Dateien im Netzwerk</h3><div class="row" style="gap:16px;align-items:flex-start"><div class="sp1" style="min-width:230px"><div class="k">Windows: in die Explorer-Adresszeile</div><div class="share">\\\\${esc(ip)}\\data</div></div>
   <div class="sp1" style="min-width:230px"><div class="k">Mac: Finder, Gehe zu, Mit Server verbinden · Linux</div><div class="share">smb://${esc(ip)}/data</div></div></div><p class="hint">Benutzer admin, Passwort wie in der Weboberfläche.</p>`
-  :`<h3>Dateien im Netzwerk</h3><div class="row"><span class="k sp1">Die Datenplatte ist noch nicht als Netzlaufwerk freigegeben.</span><button class="p" onclick="wizOpen(3)">Jetzt einrichten</button></div>`}
+  :`<h3>Dateien im Netzwerk</h3><div class="row"><span class="k sp1">Die Datenplatte ist noch nicht als Netzlaufwerk freigegeben.</span><button class="p" onclick="wizOpen(2)">Jetzt einrichten</button></div>`}
 /* --- Einrichtungsassistent --- */
 let WS=0,WD={},WR=0;const PT=['ext2','ext3','ext4','vfat','exfat','xfs','btrfs'],PWOK=/^[A-Za-z0-9._:\/@,+=?&%~ -]+$/;
 const wparts=()=>S.disks.flatMap(d=>d.parts.filter(p=>PT.includes(p.type)).map(p=>({...p,model:d.model})));
@@ -422,7 +422,7 @@ function wizR(){try{$('wst').innerHTML=[0,1,2,3,4].map(i=>`<i class="${i<=WS?'on
  if(WS==2){const ps=wparts();h=`<h2>Speicher</h2><p class="lead">Wo deine Dateien liegen und wo das NAS seine Einstellungen ablegt.</p>
   ${S.cfg_persistent?'<span class="tag ok">Einstellungsspeicher ist eingerichtet</span>':ch('w_cfg',WD.cfg,'Einstellungen dauerhaft speichern','Legt im internen Flash einen Einstellungsspeicher an. Ohne ihn sind Änderungen nach einem Neustart verloren.')}
   <h3 class="mt" style="margin-top:18px">Datenplatte</h3>${ps.length?ps.map(p=>ch('',p.name==WD.dev,`${esc(p.name)} · ${(p.mb/1024).toFixed(0)} GB ${esc(p.type)}`,`${esc(p.model)}${p.kb_total?' · '+fmtB(p.kb_used*1024)+' belegt':''}`,'radio','w_dev',p.name)).join('')
-  +ch('w_rw',WD.rw,'Schreiben erlauben','Nötig für die Netzwerkfreigabe, Downloads und Pakete.'):'<p class="k">Keine nutzbare Partition gefunden. Platte einbauen oder in der Expertenansicht unter Speicher formatieren.</p>'}`}
+  +ch('w_rw',WD.rw,'Schreiben erlauben','Nötig für die Netzwerkfreigabe, Downloads und Pakete.'):'<p class="k">Keine Partition mit lesbarem Dateisystem gefunden. Eine neue Platte lässt sich in der Expertenansicht unter Speicher formatieren. Formatieren löscht alles auf der Partition.</p>'}`}
  if(WS==3)h=`<h2>Dateien im Netzwerk</h2><p class="lead">Die Datenplatte erscheint auf jedem PC, Mac und Handy im Heimnetz als Netzlaufwerk.</p>
   ${S.smb?'<span class="tag ok">Freigabe läuft bereits</span>':ch('w_smb',WD.smb,'Windows- und Mac-Freigabe einrichten','Lädt Samba (rund 25 MB) aus dem Internet in den internen Speicher. Dauert 3 bis 5 Minuten.')}`;
  if(WS==4)h=`<h2>${WR==2?'Fertig':'Wird eingerichtet ...'}</h2><p class="lead">${WR==2?'Dein NAS ist bereit.':'Bitte das Fenster offen lassen.'}</p><div class="prog" id="wprog"></div><div id="wdone"></div>`;
@@ -447,7 +447,7 @@ async function wizRun(){WR=1;const T=[],b={HOSTNAME:WD.host,TELNET:WD.tel?'1':'0
  $('wprog').innerHTML=T.map((t,i)=>`<div><span class="s" id="ws${i}"></span><span class="sp1">${esc(t[0])}<div class="k" id="wm${i}"></div></span></div>`).join('');let bad=0;
  for(let i=0;i<T.length;i++){$('ws'+i).className='s run';let j;try{j=await T[i][1]()}catch(e){j={ok:0,msg:'Keine Verbindung'}}
   $('ws'+i).className='s '+(j.ok?'ok':'er');if(!j.ok){bad=1;$('wm'+i).textContent=j.msg||'Fehler'}else if(/^übersprungen/.test(j.msg||''))$('wm'+i).textContent=j.msg}
- C=await api('config');fillCfg();await refresh();WR=2;const ip=(S.ip4||'').split('/')[0],p=$('wprog').innerHTML;wizR();$('wprog').innerHTML=p;
+ try{C=await api('config');fillCfg();await refresh()}catch(e){}finally{WR=2}const ip=(S.ip4||'').split('/')[0],p=$('wprog').innerHTML;wizR();$('wprog').innerHTML=p;
  $('wdone').innerHTML=(bad?'<p class="hint" style="color:var(--er)">Nicht alles hat geklappt. Die Schritte mit Fehler lassen sich in der Expertenansicht einzeln wiederholen.</p>':'')
   +(S.smb?`<div class="k mt">Netzlaufwerk unter Windows</div><div class="share">\\\\${esc(ip)}\\data</div><div class="k mt">Mac und Linux</div><div class="share">smb://${esc(ip)}/data</div>`:'')
   +(WD.host!=S.host?`<p class="hint">Der neue Gerätename gilt nach einem Neustart. <a style="cursor:pointer;color:var(--ac)" onclick="post('reboot')">Jetzt neu starten</a></p>`:'')}

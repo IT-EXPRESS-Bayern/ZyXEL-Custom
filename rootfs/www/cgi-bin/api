@@ -97,6 +97,8 @@ mount)
   case "$m" in ro|rw|off) ;; *) err "Ungueltiger Modus";; esac
   n=; for e in $MOUNTS; do [ "${e%%:*}" = "$dv" ] || n="$n $e"; done; n="${n# } $dv:$m"; cfg_set MOUNTS "${n# }"
   cfg_load; busy=
+  # schon im gewuenschten Zustand: nichts aushaengen (z. B. wenn /opt auf der Platte liegt)
+  [ "$(awk -v p=/mnt/$dv '$2==p{split($4,o,",");print o[1]}' /proc/mounts)" = "$m" ] && { [ "$dv" != "$DATA_DEV" ] || grep -q "^/dev/$dv /mnt/data " /proc/mounts; } && ok "$dv: $m"
   # neue Datenplatte: alte Bindung von /mnt/data loesen
   [ "$dv" = "$DATA_DEV" ] && ! grep -q "^/dev/$dv /mnt/data " /proc/mounts && umount /mnt/data 2>/dev/null
   # alle Einhaengepunkte (auch /mnt/data) in umgekehrter Reihenfolge loesen, dann neu einhaengen

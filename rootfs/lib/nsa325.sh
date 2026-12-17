@@ -69,13 +69,13 @@ apply_time() { export TZ; echo "$TZ" > /etc/TZ; hwclock -s -u 2>/dev/null; ( sle
 mount_mode() { for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] && { echo "${e#*:}"; return; }; done; echo ro; }
 mount_all() {
   for p in /sys/block/sd?/sd??*; do [ -e "$p" ] || continue; d=${p##*/}
-    grep -q "^/dev/$d " /proc/mounts && continue
+    grep -q " /mnt/$d " /proc/mounts && continue
     t=$(blkid /dev/$d 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
     case "$t" in ext2|ext3|ext4|vfat|exfat|xfs|btrfs) ;; *) continue;; esac
     m=$(mount_mode $d); [ "$m" = off ] && continue
     mkdir -p /mnt/$d; mount -t "$t" -o "$m",noatime /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
   done
-  [ -n "$DATA_DEV" ] && grep -q "^/dev/$DATA_DEV " /proc/mounts && ! grep -q " /mnt/data " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
+  [ -n "$DATA_DEV" ] && grep -q " /mnt/$DATA_DEV " /proc/mounts && ! grep -q " /mnt/data " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
   if [ "$OPT_STORE" != nand ] && [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
 }
 
@@ -250,6 +250,7 @@ smb_users() { # Entware-glibc liest Konten aus /opt/etc
   grep -q '^admin:' /opt/etc/group || echo 'admin:x:1000:' >> /opt/etc/group; touch /opt/etc/samba/smbpasswd; chmod 600 /opt/etc/samba/smbpasswd; }
 smb_apply() { s=/opt/etc/init.d/S91smb; [ -x /opt/sbin/smbd ] || return 0
   if [ "$SMB" != 1 ]; then killall smbd nmbd wsdd2 2>/dev/null; chmod -x $s /opt/etc/init.d/S*wsdd2 2>/dev/null; return 0; fi
+  grep -q " /mnt/data " /proc/mounts || { klog "smb: /mnt/data nicht eingehaengt, Freigabe nicht gestartet"; return 0; }
   smb_users; chmod +x $s /opt/etc/init.d/S*wsdd2 2>/dev/null; mkdir -p /opt/var/lib/samba/private /opt/var/run/samba/ncalrpc /opt/var/cache/samba /opt/var/log/samba
   cat > /opt/etc/samba/smb.conf <<C
 [global]
