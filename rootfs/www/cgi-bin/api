@@ -70,9 +70,10 @@ status)
     done
     disks="$disks{\"name\":\"$d\",\"mb\":$sz,\"model\":\"$(js "$mdl")\",\"state\":\"$st\",\"parts\":[${parts%,}]},"
   done
-  leds=; for l in /sys/class/leds/*; do [ -e "$l" ] || continue; n=${l##*/}; tr=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' $l/trigger); leds="$leds{\"name\":\"$n\",\"trigger\":\"$tr\",\"on\":$(rd $l/brightness)},"; done
+  fr=$(fan_raw); h2=on; [ "$(rd /sys/class/leds/nsa325:power:hdd2/brightness)" = 0 ] && h2=off
+  leds=; for l in /sys/class/leds/*; do [ -e "$l" ] || continue; n=${l##*/}; case $n in *:power:*) continue;; esac; tr=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' $l/trigger); leds="$leds{\"name\":\"$n\",\"trigger\":\"$tr\",\"on\":$(rd $l/brightness)},"; done
   svcs=; for s in /opt/etc/init.d/S*; do [ -x "$s" ] || continue; n=${s##*/}; r=false; "$s" check 2>/dev/null | grep -qi alive && r=true; svcs="$svcs{\"name\":\"$n\",\"running\":$r},"; done
-  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
+  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
 
 config)
   o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do eval v=\$$k; o="$o\"$k\":\"$(js "$v")\","; done
@@ -83,7 +84,7 @@ config_set)
     printf '%s' "$BODY" | tr '&' '\n' | grep -q "^$k=" || continue
     cfg_set "$k" "$(P $k)" || bad="$bad $k"; done
   [ -n "$bad" ] && err "Ungueltige Zeichen in:$bad"
-  cfg_load; apply_cpu; apply_leds; apply_spindown; apply_wol; apply_schedule; start_base_services
+  cfg_load; apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; ( apply_mtu ) >/dev/null 2>&1 &
   msg="Gespeichert"; cfg_persistent || msg="Gespeichert, aber nur im RAM: Einstellungsspeicher unter System einrichten"
   ok "$msg. Netzwerk-, Port- und Passwortaenderungen gelten nach Neustart." ;;
 
@@ -112,7 +113,7 @@ mkfs)
 spindown_now) for x in /dev/sd?; do hdparm -y $x >/dev/null 2>&1; done; ok "Platten schlafen" ;;
 
 led)
-  n=$(P name); v=$(P trigger); [ -d "/sys/class/leds/$n" ] || err "Unbekannte LED"
+  n=$(P name); v=$(P trigger); case "$n" in *:power:*|*/*|"") err "Unbekannte LED";; esac; [ -d "/sys/class/leds/$n" ] || err "Unbekannte LED"
   echo "$v" > "/sys/class/leds/$n/trigger" 2>/dev/null || err "Trigger nicht verfuegbar"; ok "$n: $v" ;;
 
 led_triggers) out "\"$(js "$(sed 's/[][]//g' "$(ls -d /sys/class/leds/* | head -1)/trigger")")\"" ;;
@@ -125,7 +126,12 @@ boot)
   esac ;;
 
 reboot) ( sleep 2; reboot ) >/dev/null 2>&1 & ok "Neustart..." ;;
-poweroff) ( sleep 2; poweroff ) >/dev/null 2>&1 & ok "Fahre herunter..." ;;
+poweroff) ( sleep 2; nas_poweroff ) >/dev/null 2>&1 & ok "Fahre herunter..." ;;
+beep) beep_nas 150 2 && ok "Piep" || err "Kein Summer (Kernel ohne pwm-gpio)" ;;
+hdd2) case "$(P state)" in off|on) hdd2_power "$(P state)" && ok "Platte 2: Strom $(P state)" || err "Fehlgeschlagen (Platte noch in Benutzung?)";; *) err "Unbekannt";; esac ;;
+opt_format)
+  [ "$(P confirm)" = yes ] || err "Bestaetigung fehlt"
+  opt_format && ok "Paketspeicher auf NAND (rootfs1) eingerichtet und unter /opt eingehaengt" || err "Einrichten fehlgeschlagen" ;;
 
 upload)
   rm -f /tmp/update.img; head -c "${CONTENT_LENGTH:-0}" > /tmp/update.img
@@ -169,7 +175,7 @@ exec)
 log) out "{\"ok\":true,\"out\":\"$(js "$(dmesg | tail -${LINES:-200})")\"}" ;;
 
 pkg_setup)
-  grep -q " /opt " /proc/mounts || err "Paketverwaltung braucht eine beschreibbare Datenplatte (Speicher: Datenplatte auf rw stellen, neu starten)"
+  grep -q " /opt " /proc/mounts || err "Paketverwaltung braucht /opt: Paketspeicher im NAND einrichten oder Datenplatte auf rw stellen"
   [ -x /opt/bin/opkg ] && ok "Paketverwaltung ist schon eingerichtet"
   r=$(wget -q -O - http://bin.entware.net/armv5sf-k3.2/installer/generic.sh | sh 2>&1 | tail -15) && [ -x /opt/bin/opkg ] && ok "Entware eingerichtet" || err "$r" ;;
 

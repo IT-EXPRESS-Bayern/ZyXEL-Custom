@@ -16,7 +16,7 @@ mtdnum() { grep "\"$1\"" /proc/mtd | cut -d: -f1 | tr -d mtd; }
 # Einstellungsspeicher: UBIFS auf der freien NAND-Partition rootfs2
 cfg_mount() {
   n=$(mtdnum rootfs2); [ -n "$n" ] || return 1
-  [ -e /dev/ubi0 ] || ubiattach -m "$n" /dev/ubi_ctrl >/dev/null 2>&1 || return 1
+  [ -e /dev/ubi0 ] || ubiattach -m "$n" -d 0 /dev/ubi_ctrl >/dev/null 2>&1 || return 1
   [ -e /dev/ubi0_0 ] || return 1
   mount -t ubifs ubi0:cfg /cfg 2>/dev/null
 }
@@ -25,11 +25,18 @@ cfg_format() { # loescht rootfs2 und legt UBIFS an
   umount /cfg 2>/dev/null; ubidetach -m "$n" /dev/ubi_ctrl 2>/dev/null
   cp $CFG /tmp/nsa325.conf.bak 2>/dev/null
   flash_eraseall -q /dev/mtd$n || return 1
-  ubiattach -m "$n" /dev/ubi_ctrl || return 1
+  ubiattach -m "$n" -d 0 /dev/ubi_ctrl || return 1
   ubimkvol /dev/ubi0 -N cfg -m || return 1
   mount -t ubifs ubi0:cfg /cfg || return 1
   [ -f /tmp/nsa325.conf.bak ] && cp /tmp/nsa325.conf.bak $CFG; sync
 }
+# Paketspeicher /opt: UBIFS auf rootfs1 (48 MB, frueher Original-Firmware), unabhaengig von der Datenplatte
+opt_mount() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
+  [ -e /dev/ubi1 ] || ubiattach -m "$n" -d 1 /dev/ubi_ctrl >/dev/null 2>&1 || return 1
+  [ -e /dev/ubi1_0 ] && mount -t ubifs ubi1:opt /opt 2>/dev/null; }
+opt_format() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
+  umount /opt 2>/dev/null; ubidetach -d 1 /dev/ubi_ctrl 2>/dev/null
+  flash_eraseall -q /dev/mtd$n && ubiattach -m "$n" -d 1 /dev/ubi_ctrl && ubimkvol /dev/ubi1 -N opt -m && mount -t ubifs ubi1:opt /opt && cfg_set OPT_STORE nand; }
 
 # --- Hardware ---
 apply_cpu() { echo "$CPU_GOV" > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null; }
@@ -37,7 +44,7 @@ spin_val() { m=${1:-0}; [ "$m" -le 0 ] && { echo 0; return; }; [ "$m" -le 20 ] &
 apply_spindown() { v=$(spin_val "$SPINDOWN_MIN"); for d in /dev/sd?; do [ -b "$d" ] && hdparm -S "$v" "$d" >/dev/null 2>&1; done; }
 led() { echo "$2" > "/sys/class/leds/$1/trigger" 2>/dev/null; }
 apply_leds() {
-  for l in /sys/class/leds/*; do echo none > $l/trigger 2>/dev/null; echo 0 > $l/brightness 2>/dev/null; done
+  for l in /sys/class/leds/*; do case $l in *:power:*) continue;; esac; echo none > $l/trigger 2>/dev/null; echo 0 > $l/brightness 2>/dev/null; done
   led nsa325:green:sys "$LED_SYS"
   led nsa325:green:hdd1 "$LED_HDD"; led nsa325:green:hdd2 "$LED_HDD"
   led nsa325:green:usb usbport 2>/dev/null
@@ -67,7 +74,7 @@ mount_all() {
     mkdir -p /mnt/$d; mount -t "$t" -o "$m",noatime /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
   done
   [ -n "$DATA_DEV" ] && grep -q "^/dev/$DATA_DEV " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
-  if [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
+  if [ "$OPT_STORE" != nand ] && [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
 }
 
 # --- Dienste ---
@@ -90,7 +97,7 @@ start_web() {
 start_opt() { [ -x /opt/etc/init.d/rc.unslung ] && /opt/etc/init.d/rc.unslung start >/tmp/opt-start.log 2>&1 & }
 
 # Tasten: Power = herunterfahren, Reset = neu starten (konfigurierbar)
-btn_action() { case "$1" in poweroff) klog "Taste: poweroff"; poweroff;; reboot) klog "Taste: reboot"; reboot;; stock) fw_setenv bootcmd 'run bootcmd_stock'; reboot;; usbcopy) usb_copy &;; esac; }
+btn_action() { case "$1" in poweroff) klog "Taste: poweroff"; nas_poweroff;; reboot) klog "Taste: reboot"; reboot;; stock) fw_setenv bootcmd 'run bootcmd_stock'; reboot;; usbcopy) usb_copy &;; esac; }
 buttons() {
   ev=$(grep -lE "gpio.keys" /sys/class/input/event*/device/name 2>/dev/null | head -1 | sed 's#.*/\(event[0-9]*\)/.*#\1#')
   [ -n "$ev" ] || return
@@ -122,16 +129,27 @@ ddns_loop() { while :; do cfg_load
 
 # --- Benachrichtigung: E-Mail ueber BusyBox sendmail (SMTP mit TLS ueber Port 465 braucht ssl_client) ---
 notify() { # betreff text
-  klog "alarm: $1"; [ -n "$MAIL_TO" ] && [ -n "$MAIL_SMTP" ] || return 0
+  klog "alarm: $1"; [ "$BEEP" = 1 ] && beep_nas 200 3 &
+  [ -n "$MAIL_TO" ] && [ -n "$MAIL_SMTP" ] || return 0
   { printf 'Subject: [%s] %s\nFrom: %s\nTo: %s\n\n%s\n' "$(hostname)" "$1" "${MAIL_FROM:-$MAIL_USER}" "$MAIL_TO" "$2"; } |
     sendmail -S "$MAIL_SMTP" ${MAIL_USER:+-au"$MAIL_USER"} ${MAIL_PASS:+-ap"$MAIL_PASS"} -f "${MAIL_FROM:-$MAIL_USER}" "$MAIL_TO" 2>/dev/null
 }
 
 # --- Temperatur: SoC-Sensor (kirkwood-thermal) oder hwmon; Warnung = rote LED blinkt + Mail, Grenze = herunterfahren ---
+# --- Gehaeuse-Controller (MCU, I2C 0x0a), Protokoll aus der Original-Firmware (zyshd, app_wd):
+# Register 7 = Temperatur in Grad C, Register 8 = Luefter (Rohwert), Befehl = Wort (wert<<8 | nummer) nach Register 0x0a:
+# 6 = Wake-on-LAN, 7 = nach Stromausfall einschalten. Den Luefter regelt der Controller selbst.
+mcu_get() { v=$(i2cget -y 0 0x0a $1 b 2>/dev/null) || return 1; echo $((v)); }
+mcu_cmd() { i2cset -y 0 0x0a 0x0a $(printf "0x%02x%02x" $2 $1) w 2>/dev/null; }  # nummer wert
+fan_raw() { v=$(mcu_get 8) && [ "$v" -lt 255 ] && echo $v; }
 temp_now() { for s in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp1_input; do [ -r "$s" ] && { echo $(( $(cat $s) / 1000 )); return; }; done
-  v=$(i2cget -y 0 0x0a 0x07 2>/dev/null) && echo $((v)); }  # Gehaeuse-Controller (I2C 0x0a, Register 7 = Grad C)
-temp_guard() { warned=; while :; do cfg_load; t=$(temp_now); [ -n "$t" ] || { sleep 300; continue; }
-  if [ "$t" -ge "${TEMP_OFF:-85}" ]; then notify "Uebertemperatur ${t} C, fahre herunter" ""; sleep 5; poweroff
+  v=$(mcu_get 7) && [ "$v" -gt 0 ] && [ "$v" -le 110 ] && echo $v; }  # 0xff = keine Antwort, nie als Hitze werten
+# Ausschalten: bei "former" vorher das Einschalten nach Stromausfall abstellen (Original-Verhalten)
+nas_poweroff() { [ "${PWR_RESTORE:-former}" = former ] && mcu_cmd 7 0; poweroff; }
+temp_guard() { warned=; hot=0; fanw=; sleep 120; while :; do cfg_load; t=$(temp_now); [ -n "$t" ] || { sleep 60; continue; }
+  f=$(fan_raw); if [ "$f" = 0 ] && [ "$t" -ge 45 ]; then [ -n "$fanw" ] || notify "Luefter steht bei ${t} C" ""; fanw=1; else fanw=; fi
+  if [ "$t" -ge "${TEMP_OFF:-85}" ]; then hot=$((hot+1)); else hot=0; fi
+  if [ $hot -ge 3 ]; then notify "Uebertemperatur ${t} C, fahre herunter" ""; sleep 5; nas_poweroff
   elif [ "$t" -ge "${TEMP_WARN:-70}" ]; then led nsa325:red:hdd1 timer; [ -n "$warned" ] || notify "Temperatur ${t} C" "Warnschwelle ${TEMP_WARN} C"; warned=1
   elif [ -n "$warned" ]; then apply_leds; warned=; fi; sleep 30; done; }
 
@@ -155,12 +173,37 @@ ups_check() { command -v upsc >/dev/null && [ -n "$UPS" ] || return 0
   st=$(upsc "$UPS" ups.status 2>/dev/null); ch=$(upsc "$UPS" battery.charge 2>/dev/null); echo "$st $ch%" > /tmp/ups.status
   case "$st" in *OB*) [ "${ch:-100}" -le "${UPS_MIN:-30}" ] && { notify "USV-Akku ${ch}%, fahre herunter" ""; poweroff; };; esac; }
 
-# --- Wake-on-LAN (ethtool aus Entware) ---
-apply_wol() { [ "$WOL" = 1 ] && command -v ethtool >/dev/null && ethtool -s eth0 wol g 2>/dev/null; }
+# --- Strom: Wake-on-LAN und Stromausfall ueber den Controller, Einschalt-Zeit ueber den RTC-Wecker ---
+# PCF8563 (I2C 0x51, vom RTC-Treiber belegt, daher -f): Alarm-Ausgang weckt das NAS ueber den Controller
+bcd() { printf "0x%d%d" $(($1/10)) $(($1%10)); }
+rtc_alarm() { # HH:MM Ortszeit, leer = aus; die RTC laeuft in UTC
+  if [ -z "$1" ]; then i2cset -f -y 0 0x51 0x09 0x80; i2cset -f -y 0 0x51 0x0a 0x80; i2cset -f -y 0 0x51 0x01 0x00; return; fi
+  s=$(date -d "$1" +%s 2>/dev/null) || return 1; set -- $(date -u -d "@$s" "+%H %M")
+  i2cset -f -y 0 0x51 0x09 $(bcd ${2#0}) && i2cset -f -y 0 0x51 0x0a $(bcd ${1#0}) &&
+  i2cset -f -y 0 0x51 0x0b 0x80 && i2cset -f -y 0 0x51 0x0c 0x80 && i2cset -f -y 0 0x51 0x01 0x02; }  # Tag egal, AIE an, AF aus
+apply_power() { case "${PWR_RESTORE:-former}" in off) mcu_cmd 7 0;; *) mcu_cmd 7 1;; esac
+  mcu_cmd 6 $([ "$WOL" = 1 ] && echo 1 || echo 0); rtc_alarm "$SCHED_ON"; }
+# Summer an MPP44 (pwm-gpio im Device Tree, ~1 kHz)
+beep_nas() { # dauer_ms [anzahl]
+  P=/sys/class/pwm/pwmchip0; [ -d $P ] || return 1; [ -d $P/pwm0 ] || echo 0 > $P/export
+  echo 1000000 > $P/pwm0/period; echo 500000 > $P/pwm0/duty_cycle; n=${2:-1}
+  while [ $n -gt 0 ]; do echo 1 > $P/pwm0/enable; usleep $(( ${1:-200} * 1000 )); echo 0 > $P/pwm0/enable; usleep 150000; n=$((n-1)); done; }
+# Platte 2 (zweiter SATA-Port, GPIO 47) stromlos schalten: erst aushaengen und abmelden, dann Strom aus
+hdd2_dev() { for b in /sys/block/sd?; do case "$(readlink -f $b)" in */ata2/*) echo ${b##*/}; return;; esac; done; }
+hdd2_power() { L=/sys/class/leds/nsa325:power:hdd2; [ -e $L ] || return 1
+  if [ "$1" = off ]; then d=$(hdd2_dev)
+    if [ -n "$d" ]; then for m in $(awk -v d=/dev/$d "index(\$1,d)==1{print \$2}" /proc/mounts | sort -r); do umount "$m" || return 1; done
+      sync; echo 1 > /sys/block/$d/device/delete; sleep 2; fi
+    echo 0 > $L/brightness; klog "Platte 2: Strom aus"
+  else echo 1 > $L/brightness; sleep 10; for h in /sys/class/scsi_host/host*/scan; do echo "- - -" > $h; done; sleep 5; mount_all; klog "Platte 2: Strom an"; fi; }
+# Jumbo Frames: MTU setzen, bei Verbindungsverlust zum Router sofort zurueck auf 1500
+apply_mtu() { m=${MTU:-1500}; ip link set eth0 mtu $m || return 1; [ "$m" = 1500 ] && return
+  gw=$(ip route | awk "/^default/{print \$3; exit}"); sleep 3
+  [ -z "$gw" ] || ping -c 3 -W 2 "$gw" >/dev/null 2>&1 || { ip link set eth0 mtu 1500; cfg_set MTU 1500; klog "MTU $m: Router nicht erreichbar, zurueck auf 1500"; }; }
 
 # --- Zeitplan: SCHEDULE="Mo-Fr 01:00 off; ..." -> crond; Einschalten braucht RTC-Wecker (rtcwake), sonst nur Aus ---
 apply_schedule() { mkdir -p /var/spool/cron/crontabs; : > /var/spool/cron/crontabs/root
-  [ -n "$SCHED_OFF" ] && echo "${SCHED_OFF#*:} ${SCHED_OFF%%:*} * * ${SCHED_DAYS:-*} . /lib/nsa325.sh; notify "Zeitplan: ausschalten" ""; poweroff" >> /var/spool/cron/crontabs/root
+  [ -n "$SCHED_OFF" ] && echo "${SCHED_OFF#*:} ${SCHED_OFF%%:*} * * ${SCHED_DAYS:-*} . /lib/nsa325.sh; cfg_load; notify "Zeitplan: ausschalten" ""; nas_poweroff" >> /var/spool/cron/crontabs/root
   [ -n "$MIRROR_TIME" ] && [ -n "$PEER_HOST" ] && echo "${MIRROR_TIME#*:} ${MIRROR_TIME%%:*} * * * . /lib/nsa325.sh; cfg_load; mirror_push" >> /var/spool/cron/crontabs/root
   echo "0 4 * * * . /lib/nsa325.sh; cfg_load; smart_check" >> /var/spool/cron/crontabs/root
   echo "* * * * * . /lib/nsa325.sh; cfg_load; ups_check" >> /var/spool/cron/crontabs/root

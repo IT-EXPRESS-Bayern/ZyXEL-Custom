@@ -7,9 +7,10 @@ watchdog -T 20 -t 5 /dev/watchdog 2>/dev/null && klog "watchdog aktiv"
 cfg_mount && klog "Einstellungen von NAND (rootfs2) geladen" || { mount -t tmpfs cfg /cfg; klog "Einstellungsspeicher nicht eingerichtet (nur RAM)"; }
 cfg_load
 apply_cpu; apply_leds
-apply_net; klog "Netz: $NET_MODE"
+apply_net; klog "Netz: $NET_MODE"; apply_mtu &
 netcon_start
 apply_time
+[ "$OPT_STORE" = nand ] && opt_mount && klog "Paketspeicher /opt von NAND (rootfs1)"
 mount_all; apply_spindown
 start_base_services; start_web; klog "Weboberflaeche auf Port $WEB_PORT"
 buttons; start_opt
@@ -17,7 +18,7 @@ buttons; start_opt
 # DynDNS: Update-URL des Anbieters (DuckDNS, dynv6, ipv64 ...) regelmaessig aufrufen
 ddns_loop &
 temp_guard &
-apply_wol; apply_schedule; ( sleep 120; smart_check ) &
+apply_power; apply_schedule; ( sleep 120; smart_check ) &
 # Herzschlag ins Kernel-Log (Netzwerk-Konsole)
 ( while :; do sleep 300; klog "hb up=$(cut -d' ' -f1 /proc/uptime)s load=$(cut -d' ' -f1 /proc/loadavg) mem=$(free | awk '/Mem/{print $3"/"$2}')"; done ) &
 # Selbst-Absicherung: erst wenn Netz + Fernzugang laufen, den Einmal-Start fuer
@@ -33,4 +34,5 @@ apply_wol; apply_schedule; ( sleep 120; smart_check ) &
 ) &
 printf '#!/bin/sh\nfw_setenv bootcmd "run bootcmd_stock" && echo "Naechster Start: Original-Firmware (reboot)"\n' > /bin/stock; chmod 755 /bin/stock
 echo 1 > /sys/class/leds/nsa325:green:sys/brightness 2>/dev/null
+[ "$BEEP" = 1 ] && beep_nas 120 1
 echo "NSA325 $(uname -r) bereit: http://$(ip -4 -o addr show eth0 | awk '{print $4}' | cut -d/ -f1)/"

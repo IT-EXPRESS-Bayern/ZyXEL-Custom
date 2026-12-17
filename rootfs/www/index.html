@@ -129,9 +129,10 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
    <label class="st">IP/Präfix</label><input class="st" id="c_NET_IP" placeholder="192.168.178.95/24">
    <label class="st">Gateway</label><input class="st" id="c_NET_GW">
    <label class="st">DNS</label><input class="st" id="c_NET_DNS">
+   <label>MTU</label><select id="c_MTU"><option value="1500">1500 (Standard)</option><option value="4000">4000</option><option value="9000">9000 (Jumbo Frames)</option></select>
    <label>Zeitserver</label><input id="c_NTP">
    <label>Zeitzone (POSIX)</label><input id="c_TZ">
-  </div><div class="row mt"><button class="p" onclick="saveCfg(['HOSTNAME','NET_MODE','NET_IP','NET_GW','NET_DNS','NTP','TZ'])">Speichern</button></div>
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['HOSTNAME','NET_MODE','NET_IP','NET_GW','NET_DNS','NTP','TZ','MTU'])">Speichern</button></div>
   <p class="hint">Eine falsche feste IP macht das NAS unerreichbar. Dann hilft nur Telnet über eine passende Adresse im selben Netz.</p></div>
   <div class="card c5"><h3>Zugang</h3><div class="f">
    <label>SSH (Port 22, Schlüssel)</label><label class="sw"><input type="checkbox" id="c_SSH"><span></span></label>
@@ -169,18 +170,25 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
   </div><div class="row mt"><button class="p" onclick="saveCfg(['BTN_POWER','BTN_RESET','BTN_COPY'])">Speichern</button></div><p class="hint">Gilt nach Neustart.</p></div>
   <div class="card c6"><h3>Temperatur &amp; Schutz</h3><div class="row"><span class="k sp1">Aktuell</span><span class="tag" id="h-temp">–</span></div>
    <div class="f mt"><label>Warnen ab (°C)</label><input id="c_TEMP_WARN" type="number"><label>Herunterfahren ab (°C)</label><input id="c_TEMP_OFF" type="number"></div>
-   <div class="row mt"><button class="p" onclick="saveCfg(['TEMP_WARN','TEMP_OFF'])">Speichern</button></div><p class="hint">Bei Warnung blinkt die rote LED und es geht eine Mail raus. Lüfterregelung und Sensor brauchen den nächsten Kernel.</p></div>
+   <div class="row mt"><span class="k sp1">Lüfter (Messwert)</span><span class="tag" id="h-fan">–</span></div>
+   <div class="f mt"><label>Summer bei Alarmen</label><label class="sw"><input type="checkbox" id="c_BEEP"><span></span></label></div>
+   <div class="row mt"><button class="p" onclick="saveCfg(['TEMP_WARN','TEMP_OFF','BEEP'])">Speichern</button><button onclick="post('beep')">Summer testen</button></div><p class="hint">Den Lüfter regelt der Gehäuse-Controller selbst. Bei Warnung blinkt die rote LED, der Summer piept und es geht eine Mail raus, ebenso wenn der Lüfter über 45 °C stillsteht. Abgeschaltet wird erst nach drei Messungen über der Grenze.</p></div>
   <div class="card c6"><h3>Platten-Gesundheit &amp; USV</h3>
    <div class="row"><span class="k sp1">SMART</span><span class="tag" id="h-smart">–</span></div>
    <div class="row mt"><span class="k sp1">USV</span><span class="tag" id="h-ups">–</span></div>
    <div class="f mt"><label>USV-Name (NUT)</label><input id="c_UPS" placeholder="ups@localhost"><label>Herunterfahren unter (%)</label><input id="c_UPS_MIN" type="number"></div>
    <div class="row mt"><button class="p" onclick="saveCfg(['UPS','UPS_MIN'])">Speichern</button></div><p class="hint" id="h-tools"></p></div>
   <div class="card c6"><h3>Strom &amp; Zeitplan</h3><div class="f">
+   <label>Nach Stromausfall</label><select id="c_PWR_RESTORE"><option value="former">vorherigen Zustand herstellen</option><option value="always">immer einschalten</option><option value="off">aus bleiben</option></select>
    <label>Wake-on-LAN</label><label class="sw"><input type="checkbox" id="c_WOL"><span></span></label>
+   <label>Einschalten um</label><input id="c_SCHED_ON" placeholder="07:00 (leer = nie)">
    <label>Ausschalten um</label><input id="c_SCHED_OFF" placeholder="01:00 (leer = nie)">
    <label>An Tagen (cron)</label><input id="c_SCHED_DAYS" placeholder="* oder 1-5">
-  </div><div class="row mt"><button class="p" onclick="saveCfg(['WOL','SCHED_OFF','SCHED_DAYS'])">Speichern</button></div>
-  <p class="hint">Automatisches Einschalten und das Verhalten nach Stromausfall laufen über den Gehäuse-Controller und kommen mit dem nächsten Kernel.</p></div>
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['PWR_RESTORE','WOL','SCHED_ON','SCHED_OFF','SCHED_DAYS'])">Speichern</button></div>
+  <p class="hint">Stromausfall und Wake-on-LAN steuert der Gehäuse-Controller, das Einschalten der Wecker der Echtzeituhr (täglich).</p></div>
+  <div class="card c6"><h3>Strom Platte 2</h3><div class="row"><span class="k sp1" id="h-hdd2d">Zweiter Schacht</span><span class="tag" id="h-hdd2">–</span></div>
+   <div class="row mt"><button onclick="ask('Platte 2 aushängen und Strom abschalten?',()=>post('hdd2',{state:'off'}))">Strom aus</button><button onclick="post('hdd2',{state:'on'})">Strom an</button></div>
+   <p class="hint">Hängt die Platte vorher aus. Spart mehr als Spindown und erlaubt das Tauschen im Betrieb. Platte 1 hat keinen schaltbaren Strom.</p></div>
   <div class="card c6"><h3>Copy-Taste</h3><p class="k" style="margin-top:0">Kopiert den eingesteckten USB-Datenträger nach /mnt/data/usbcopy/DATUM. Die Copy-LED blinkt dabei.</p>
    <div class="row"><button onclick="post('usbcopy')">Jetzt kopieren</button></div></div>
   <div class="card c12"><h3>LEDs</h3><table><tbody id="leds"></tbody></table></div>
@@ -282,7 +290,7 @@ function render(){const s=S,now=Date.now();$('brand').classList.remove('off');$(
  $('sub').textContent=`${s.ip4||'keine IP'} · Kernel ${s.kernel}`;
  ring('r-cpu',s.load[0]/2,Math.round(s.load[0]*100)+'%',s.load[0]>1.5?'er':s.load[0]>.9?'wa':0);$('v-load').textContent=s.load[0];$('v-freq').textContent=(s.cpu_khz?Math.round(s.cpu_khz/1000)+' MHz · ':'')+s.gov;
  ring('r-mem',mu,Math.round(mu*100)+'%',mu>.9?'er':mu>.75?'wa':0);$('v-mem').innerHTML=Math.round((s.mem_total-s.mem_avail)/1024)+'<small>MB</small>';$('v-mem2').textContent='von '+Math.round(s.mem_total/1024)+' MB';
- ring('r-tmp',tc?(tc-20)/60:0,tc?Math.round(tc)+'°':'–',tc>70?'er':tc>58?'wa':'ok');$('v-tmp').innerHTML=tc?tc.toFixed(1)+'<small>°C</small>':'–';$('v-fan').textContent=s.fan_rpm?'Lüfter '+s.fan_rpm+' U/min':'Lüfter regelt selbst';
+ ring('r-tmp',tc?(tc-20)/60:0,tc?Math.round(tc)+'°':'–',tc>70?'er':tc>58?'wa':'ok');$('v-tmp').innerHTML=tc?tc.toFixed(1)+'<small>°C</small>':'–';$('v-fan').textContent=s.fan_raw!==''?'Lüfter '+s.fan_raw+(s.fan_raw==0?' (steht)':''):'Lüfter regelt selbst';if($('h-fan')){$('h-fan').textContent=s.fan_raw===''?'–':s.fan_raw==0?'steht':s.fan_raw;$('h-hdd2').textContent=s.hdd2=='off'?'aus':'an'+(s.hdd2_dev?' ('+s.hdd2_dev+')':'');$('h-hdd2').className='tag '+(s.hdd2=='off'?'':'ok')}
  ring('r-up',(s.uptime%86400)/86400,ic('power'),'ac2');$('v-up').textContent=fmtUp(s.uptime);$('v-kern').textContent=s.kernel;
  $('v-rx').innerHTML=fmtB(H.rx.at(-1)||0)+'<small>/s</small>';$('v-tx').innerHTML=fmtB(H.tx.at(-1)||0)+'<small>/s</small>';
  $('v-ip').textContent=(s.ip4||'keine IPv4')+(s.ip6?' · '+s.ip6:'');$('v-spd').textContent=(s.speed>0?s.speed+' Mbit/s · ':'')+'gesamt ↓'+fmtB(s.rx)+' ↑'+fmtB(s.tx);
@@ -310,7 +318,7 @@ function render(){const s=S,now=Date.now();$('brand').classList.remove('off');$(
   <button onclick="post('svc',{name:'${n}',op:'start'})">${ic('play')}</button><button onclick="post('svc',{name:'${n}',op:'stop'})">${ic('stop')}</button><button onclick="post('svc',{name:'${n}',op:'restart'})">${ic('redo')}</button></div></td></tr>`}).join('')+'</table>'
   :'<span class="k">Noch keine Dienste installiert. Unten ein Paket wählen.</span>';
  $('rec').innerHTML=REC.map(([n,d])=>`<div class="pk"><b>${n}</b><span class="k">${d}</span><div class="row"><button ${s.opt?'':'disabled'} onclick="pkgOp('${n}','install')">Installieren</button></div></div>`).join('');
- $('pkgsetup').innerHTML=s.opt?'':'<button class="p" onclick="pkgSetup()">Paketverwaltung einrichten</button><span class="k">Lädt Entware auf die Datenplatte. Die muss auf „lesen + schreiben“ stehen.</span>';
+ $('pkgsetup').innerHTML=s.opt?'':(s.opt_store=='nand'?'':'<button onclick="ask(\'rootfs1 (48 MB NAND) löschen und als Paketspeicher /opt einrichten?\',()=>post(\'opt_format\',{confirm:\'yes\'}))">Paketspeicher im NAND einrichten</button>')+'<button class="p" onclick="pkgSetup()">Paketverwaltung einrichten</button><span class="k">Entware braucht /opt: entweder im NAND (48 MB, unabhängig von den Platten) oder auf der Datenplatte (lesen + schreiben).</span>';
 }
 /* --- Geraeteansicht + Zustand --- */
 function ledCls(n){const l=(S.leds||[]).find(x=>x.name.endsWith(n));if(!l)return '';const on=+l.on>0||!['none',''].includes(l.trigger),c=n.includes('red')?'r':n.includes('orange')?'o':'g';

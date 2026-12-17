@@ -22,9 +22,12 @@ fetch https://busybox.net/downloads/busybox-$BB_VER.tar.bz2 bb.tar.bz2
 ( cd busybox-$BB_VER
   make -s defconfig
   sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/; s/^CONFIG_TC=y/# CONFIG_TC is not set/; s/^CONFIG_SHA1_HWACCEL=y/# CONFIG_SHA1_HWACCEL is not set/; s/^CONFIG_SHA256_HWACCEL=y/# CONFIG_SHA256_HWACCEL is not set/' .config
-  printf '# CONFIG_SHA1_HWACCEL is not set\n# CONFIG_SHA256_HWACCEL is not set\n' >> .config
+  printf '# CONFIG_SHA1_HWACCEL is not set\n# CONFIG_SHA256_HWACCEL is not set\nCONFIG_FLASH_ERASEALL=y\nCONFIG_FLASHCP=y\n' >> .config
   make -s oldconfig </dev/null >/dev/null
-  make -s -j"$J" CROSS_COMPILE=$CROSS )
+  make -s -j"$J" CROSS_COMPILE=$CROSS
+  # Werkzeuge, ohne die Update, Einstellungs- und Paketspeicher nicht funktionieren
+  for a in FLASH_ERASEALL NANDWRITE NANDDUMP UBIATTACH UBIMKVOL I2CGET I2CSET USLEEP HDPARM SENDMAIL CROND; do
+    grep -qx "CONFIG_$a=y" .config || { echo "BusyBox ohne $a" >&2; exit 1; }; done )
 
 # --- Dropbear (statisch, mit SSH-Client fuer den Verbund) ---
 fetch https://matt.ucc.asn.au/dropbear/releases/dropbear-$DB_VER.tar.bz2 db.tar.bz2
@@ -67,12 +70,38 @@ cd linux-$KVER
 DT=$(grep -l 'label = "uboot";' arch/arm/boot/dts/marvell/kirkwood-nsa3*.dts* | head -1)
 [ -n "$DT" ] || { echo "uboot-Partition im Device Tree nicht gefunden" >&2; exit 1; }
 grep -A1 'label = "uboot";' "$DT" | grep -q read-only || sed -i '0,/label = "uboot";/s//label = "uboot";\n\t\t\tread-only;/' "$DT"
+# Summer (MPP44) als Software-PWM, Strom fuer Platte 2 (GPIO 47) per LED-Klasse schaltbar statt fest an
+N=arch/arm/boot/dts/marvell/kirkwood-nsa325.dts
+grep -q zy-de-os "$N" || cat >> "$N" <<'EOF'
+/* zy-de-os */
+/delete-node/ &sata1_power;
+/ {
+	buzzer {
+		compatible = "pwm-gpio";
+		pinctrl-0 = <&pmx_buzzer>;
+		pinctrl-names = "default";
+		gpios = <&gpio1 12 GPIO_ACTIVE_HIGH>;
+		#pwm-cells = <3>;
+	};
+	hdd2-power {
+		compatible = "gpio-leds";
+		led-hdd2-power {
+			label = "nsa325:power:hdd2";
+			gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+			default-state = "on";
+		};
+	};
+};
+EOF
 make -s ARCH=arm CROSS_COMPILE=$CROSS mvebu_v5_defconfig
 sh "$TOP/kernel-options.sh" | while read -r o; do scripts/config $o; done
 scripts/config --set-str INITRAMFS_SOURCE "$R $W/initramfs.list"
 make -s ARCH=arm CROSS_COMPILE=$CROSS olddefconfig
 make -s -j"$J" ARCH=arm CROSS_COMPILE=$CROSS zImage marvell/kirkwood-nsa325.dtb
-cat arch/arm/boot/zImage arch/arm/boot/dts/marvell/kirkwood-nsa325.dtb > "$W/zImage.dtb"
+D=arch/arm/boot/dts/marvell/kirkwood-nsa325.dtb
+scripts/dtc/dtc -q -I dtb -O dts "$D" | grep -q "nsa325:power:hdd2" || { echo "Device-Tree-Erweiterung fehlt" >&2; exit 1; }
+for o in PWM_GPIO I2C_CHARDEV QUOTA CRYPTO_USER_API_HASH; do grep -q "^CONFIG_$o=y" .config || { echo "CONFIG_$o fehlt" >&2; exit 1; }; done
+cat arch/arm/boot/zImage "$D" > "$W/zImage.dtb"
 cp .config "$OUT/kernel.config"
 
 # Ladeadresse 0x02000040: U-Boot liest nach 0x02000000, die Daten liegen direkt dahinter (kein Kopieren,
