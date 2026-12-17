@@ -153,7 +153,7 @@ flash)
   s=$(wc -c < /tmp/update.img)
   flash_eraseall -q /dev/mtd$n || err "Loeschen fehlgeschlagen"
   nandwrite -p /dev/mtd$n /tmp/update.img >/dev/null 2>&1 || err "Schreiben fehlgeschlagen"
-  r=$(nanddump -q -l "$s" /dev/mtd$n 2>/dev/null | head -c "$s" | sha256sum | cut -d' ' -f1)
+  r=$(dd if=/dev/mtd$n bs="$s" count=1 2>/dev/null | sha256sum | cut -d' ' -f1)
   [ "$r" = "$h" ] || err "Kontrolle fehlgeschlagen! NICHT neu starten. Gelesen: $r"
   [ "$sl" = 1 ] && ok "Rueckfall-Kernel (Slot 1) geschrieben und geprueft."
   cfg_set REARM 1; fw_setenv bootcmd 'run bootcmd_test'
