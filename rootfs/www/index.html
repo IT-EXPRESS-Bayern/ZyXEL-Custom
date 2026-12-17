@@ -155,6 +155,9 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
    <label>Intervall (Min.)</label><input id="c_DDNS_MIN" type="number" min="1">
   </div><div class="row mt"><button class="p" onclick="saveCfg(['DDNS_URL','DDNS_MIN'])">Speichern</button></div>
   <h3 class="mt">SSH-Schlüssel</h3><div class="row"><input id="sshkey" placeholder="ssh-ed25519 AAAA... name" class="sp1"><button onclick="post('sshkey',{key:val('sshkey')})">Hinzufügen</button></div></div>
+  <div class="card c7"><h3>MAC-Adresse</h3><div class="k" id="macinfo">–</div>
+   <div class="row mt"><input id="macn" class="sp1" placeholder="02:11:22:33:44:55" maxlength="17"><button class="d" onclick="macSet()">Ändern</button><button onclick="macSet(1)">Original</button></div>
+   <p class="hint">Gilt nach dem nächsten Neustart und braucht zwei Bestätigungen. Danach vergibt der Router eventuell eine andere IP-Adresse, Reservierungen und MAC-Filter greifen nicht mehr.</p></div>
  </div>
 </section>
 
@@ -297,7 +300,7 @@ function hover(id,fmt,names){const c=$(id),tp=c.nextElementSibling;c.onmousemove
  tp.textContent=`vor ${Math.round((N-1-i)*3)} s · `+vals.join(' · ');tp.style.display='block';tp.style.left=Math.min(r.width-tp.offsetWidth,Math.max(0,e.clientX-r.left-tp.offsetWidth/2))+'px'};c.onmouseleave=()=>tp.style.display='none'}
 const push=(a,v)=>{a.push(v);if(a.length>N)a.shift()};
 /* --- Darstellung --- */
-function render(){const s=S,now=Date.now();renderFiles();$('brand').classList.remove('off');$('hn').textContent=s.host;document.title=s.host+' · NSA325';
+function render(){const s=S,now=Date.now();renderFiles();$('macinfo').textContent=`Aktuell ${s.mac}${s.mac_cfg&&s.mac_cfg!=s.mac?' · nach Neustart '+s.mac_cfg:''} · Hardware ${s.mac_hw||'unbekannt'}`;$('brand').classList.remove('off');$('hn').textContent=s.host;document.title=s.host+' · NSA325';
  if(last){const dt=(now-last.t)/1000;push(H.rx,Math.max(0,(s.rx-last.rx)/dt));push(H.tx,Math.max(0,(s.tx-last.tx)/dt))}last={t:now,rx:+s.rx,tx:+s.tx};push(H.cpu,+s.load[0]);
  const mu=(s.mem_total-s.mem_avail)/s.mem_total,tc=s.temp_mc?s.temp_mc/1000:null;
  $('sub').textContent=`${s.ip4||'keine IP'} · Kernel ${s.kernel}`;
@@ -451,6 +454,9 @@ async function wizRun(){WR=1;const T=[],b={HOSTNAME:WD.host,TELNET:WD.tel?'1':'0
  $('wdone').innerHTML=(bad?'<p class="hint" style="color:var(--er)">Nicht alles hat geklappt. Die Schritte mit Fehler lassen sich in der Expertenansicht einzeln wiederholen.</p>':'')
   +(S.smb?`<div class="k mt">Netzlaufwerk unter Windows</div><div class="share">\\\\${esc(ip)}\\data</div><div class="k mt">Mac und Linux</div><div class="share">smb://${esc(ip)}/data</div>`:'')
   +(WD.host!=S.host?`<p class="hint">Der neue Gerätename gilt nach einem Neustart. <a style="cursor:pointer;color:var(--ac)" onclick="post('reboot')">Jetzt neu starten</a></p>`:'')}
+function macSet(reset){const m=reset?'':val('macn').trim().toLowerCase(),w=reset?'ORIGINAL':m;
+ if(!reset&&(!/^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$/.test(m)||m=='00:00:00:00:00:00'))return toast('Ungültige MAC-Adresse: Format aa:bb:cc:dd:ee:ff, zweite Stelle gerade (Unicast)',1);
+ ask(`MAC-Adresse ${reset?'auf die Hardware-Adresse zurücksetzen':'auf '+m+' ändern'}? Nach dem Neustart kann das NAS eine andere IP-Adresse bekommen.`,()=>setTimeout(()=>ask(`Zweite Bestätigung: „${w}“ eintippen.`,()=>post('mac_set',{mac:m,confirm:'yes',confirm2:w}),w),60))}
 /* --- Navigation --- */
 $('tabs').innerHTML=TABS.map(([id,t,s])=>`<a data-s="${id}" class="${s?'':'x'}">${ic(id=='hw'?'chip':id)}<span>${t}</span></a>`).join('');
 function go(id){if(!VT().some(t=>t[0]==id))id='dash';document.querySelectorAll('.tabs a,.sec').forEach(x=>x.classList.toggle('on',x.id==id||x.dataset.s==id));if(location.hash!='#'+id)history.replaceState(0,'','#'+id);

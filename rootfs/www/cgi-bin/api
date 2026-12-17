@@ -73,7 +73,7 @@ status)
   fr=$(fan_raw); h2=on; [ "$(rd /sys/class/leds/nsa325:power:hdd2/brightness)" = 0 ] && h2=off
   leds=; for l in /sys/class/leds/*; do [ -e "$l" ] || continue; n=${l##*/}; case $n in *:power:*) continue;; esac; tr=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' $l/trigger); leds="$leds{\"name\":\"$n\",\"trigger\":\"$tr\",\"on\":$(rd $l/brightness)},"; done
   svcs=; for s in /opt/etc/init.d/S*; do [ -x "$s" ] || continue; n=${s##*/}; r=false; "$s" check 2>/dev/null | grep -qi alive && r=true; svcs="$svcs{\"name\":\"$n\",\"running\":$r},"; done
-  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"smb\":$(pidof smbd >/dev/null && echo true || echo false),\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
+  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"smb\":$(pidof smbd >/dev/null && echo true || echo false),\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"mac_hw\":\"$(fw_printenv -n ethaddr 2>/dev/null)\",\"mac_cfg\":\"$MAC\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
 
 config)
   o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do eval v=\$$k; o="$o\"$k\":\"$(js "$v")\","; done
@@ -81,6 +81,7 @@ config)
 
 config_set)
   bad=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do
+    [ "$k" = MAC ] && continue  # nur ueber mac_set mit doppelter Bestaetigung
     printf '%s' "$BODY" | tr '&' '\n' | grep -q "^$k=" || continue
     cfg_set "$k" "$(P $k)" || bad="$bad $k"; done
   [ -n "$bad" ] && err "Ungueltige Zeichen in:$bad"
@@ -106,6 +107,13 @@ mount)
   mount_all; [ "$dv" = "$DATA_DEV" ] && smb_apply
   [ -n "$busy" ] && ok "$dv: $m gespeichert, Partition ist in Benutzung: gilt nach Neustart"
   ok "$dv: $m" ;;
+
+mac_set)
+  m=$(P mac | tr A-F a-f); w=$m; [ -n "$m" ] || w=ORIGINAL
+  [ "$(P confirm)" = yes ] && [ "$(P confirm2)" = "$w" ] || err "Doppelte Bestaetigung fehlt"
+  [ -z "$m" ] || mac_ok "$m" || err "Ungueltige MAC-Adresse (Unicast, aa:bb:cc:dd:ee:ff)"
+  cfg_set MAC "$m"; klog "MAC-Einstellung: ${m:-Hardware-Adresse}"
+  ok "MAC-Adresse ${m:-der Hardware} gilt nach dem naechsten Neustart" ;;
 
 data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Fehler" ;;
 

@@ -51,8 +51,10 @@ apply_leds() {
   led nsa325:green:hdd1 "$LED_HDD"; led nsa325:green:hdd2 "$LED_HDD"
   led nsa325:green:usb usbport 2>/dev/null
 }
+mac_ok() { echo "$1" | grep -qE '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$' && [ "$1" != 00:00:00:00:00:00 ]; }  # Unicast, klein
 apply_net() {
   hostname "$HOSTNAME"; echo "$HOSTNAME" > /etc/hostname
+  [ -n "$MAC" ] && mac_ok "$MAC" && { ip link set eth0 down; ip link set eth0 address "$MAC" && klog "MAC geaendert: $MAC"; }
   ip link set lo up; ip link set eth0 up
   killall udhcpc 2>/dev/null
   if [ "$NET_MODE" = static ]; then
