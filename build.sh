@@ -36,8 +36,8 @@ fetch https://matt.ucc.asn.au/dropbear/releases/dropbear-$DB_VER.tar.bz2 db.tar.
   make -s -j"$J" PROGRAMS="dropbear dbclient dropbearkey scp" MULTI=1 STATIC=1 )
 
 # --- fw_printenv/fw_setenv aus U-Boot ---
-fetch https://ftp.denx.de/pub/u-boot/u-boot-$UB_VER.tar.bz2 ub.tar.bz2
-[ -d u-boot-$UB_VER ] || tar xjf ub.tar.bz2
+fetch https://github.com/u-boot/u-boot/archive/refs/tags/v$UB_VER.tar.gz ub.tar.gz
+[ -d u-boot-$UB_VER ] || tar xzf ub.tar.gz
 ( cd u-boot-$UB_VER
   make -s tools-only_defconfig
   make -s -j"$J" CROSS_COMPILE=$CROSS envtools LDFLAGS=-static )
