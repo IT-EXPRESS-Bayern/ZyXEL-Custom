@@ -1,0 +1,231 @@
+#!/bin/sh
+# JSON-API der Weboberflaeche. Aufruf: /cgi-bin/api?a=<aktion>
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/opt/bin:/opt/sbin
+. /lib/nsa325.sh; cfg_load
+BODY=; [ "$REQUEST_METHOD" = POST ] && case "$QUERY_STRING" in *a=upload*|*a=restore*) ;; *) BODY=$(head -c "${CONTENT_LENGTH:-0}");; esac
+ud() { printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')"; }
+P() { v=$(printf '%s&%s' "$QUERY_STRING" "$BODY" | tr '&' '\n' | sed -n "s/^$1=//p" | head -1); ud "$v"; }
+js() { printf '%s' "$1" | tr -d '\000-\010\013\014\016-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g' | awk 'NR>1{printf "\\n"}{printf "%s",$0}'; }
+out() { printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$1"; exit 0; }
+ok() { out "{\"ok\":true,\"msg\":\"$(js "$1")\"}"; }
+err() { out "{\"ok\":false,\"msg\":\"$(js "$1")\"}"; }
+rd() { cat "$1" 2>/dev/null | head -1; }
+A=$(P a)
+
+# Anmeldung: Challenge-Response, Passwort geht nie im Klartext uebers Netz
+SD=/tmp/sess; mkdir -p $SD; chmod 700 $SD
+rnd() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+build() { cat /etc/zy-build 2>/dev/null || uname -v | sed -n 's/^#\([0-9]*\).*/\1/p'; }
+sid=$(printf '%s' "$HTTP_COOKIE" | tr ';' '\n' | sed -n 's/^ *sid=\([0-9a-f]\{32\}\)$/\1/p' | head -1)
+authed() { [ -z "$WEB_PASS" ] || { [ -n "$sid" ] && [ -f $SD/s.$sid ] && touch $SD/s.$sid; }; }
+hdr() { printf 'Content-Type: application/json\r\nCache-Control: no-store\r\nSet-Cookie: %s; Path=/; HttpOnly; SameSite=Strict\r\n\r\n%s\n' "$1" "$2"; exit 0; }
+case "$A" in
+info) out "{\"host\":\"$(js "$(hostname)")\",\"build\":\"$(js "$(build)")\",\"kernel\":\"$(uname -r)\",\"auth\":$([ -n "$WEB_PASS" ] && echo true || echo false),\"in\":$(authed && echo true || echo false)}" ;;
+nonce) find $SD -name 'n.*' -mmin +2 -delete 2>/dev/null; n=$(rnd); : > $SD/n.$n; out "{\"n\":\"$n\"}" ;;
+login)
+  n=$(P n); case "$n" in *[!0-9a-f]*|"") err "Ungueltig";; esac
+  [ -f $SD/n.$n ] || err "Anmeldung abgelaufen, bitte erneut"; rm -f $SD/n.$n; sleep 1
+  [ "$(P u)" = admin ] && [ "$(P h)" = "$(h256 "$n:$(h256 "admin:$WEB_PASS")")" ] || err "Benutzername oder Passwort falsch"
+  s=$(rnd); : > $SD/s.$s; hdr "sid=$s" '{"ok":true}' ;;
+logout) [ -n "$sid" ] && rm -f $SD/s.$sid; hdr "sid=; Max-Age=0" '{"ok":true}' ;;
+esac
+# Partnergeraet: Zeitstempel + sha256(CLUSTER_KEY:t:aktion), jeder Stempel nur einmal
+pcheck() { [ -n "$CLUSTER_KEY" ] || return 1; t=$(P t); case "$t" in *[!0-9]*|"") return 1;; esac
+  d=$(( $(date +%s) - t )); [ ${d#-} -lt 90 ] || return 1; [ "$(P h)" = "$(h256 "$CLUSTER_KEY:$t:$A")" ] || return 1
+  find $SD -name 'p.*' -mmin +3 -delete 2>/dev/null; mkdir $SD/p.$t.$A 2>/dev/null; }
+case "$A" in peer_*|mirror_recv) pcheck || err "Verbund: Schluessel ungueltig";; esac
+case "$A" in
+peer_hello) cfg_set PEER_HOST "$REMOTE_ADDR"; ok "Gekoppelt mit $(hostname)" ;;
+peer_status) read up _ < /proc/uptime; read l1 _ < /proc/loadavg
+  kb=$(df -k /mnt/data 2>/dev/null | awk 'NR==2{print $2" "$3}'); set -- $kb
+  out "{\"ok\":true,\"host\":\"$(js "$(hostname)")\",\"uptime\":${up%.*},\"load\":\"$l1\",\"kb_total\":\"$1\",\"kb_used\":\"$2\",\"rx\":\"$(rd /sys/class/net/eth0/statistics/rx_bytes)\",\"tx\":\"$(rd /sys/class/net/eth0/statistics/tx_bytes)\",\"speed\":\"$(rd /sys/class/net/eth0/speed)\",\"downloads\":[$(dl_list | sed 's/,$//')]}" ;;
+peer_dl) dl_start "$(P url)" && ok "Download auf $(hostname) gestartet" || err "Datenplatte auf $(hostname) nicht beschreibbar" ;;
+peer_unpair) cfg_set PEER_HOST ""; ok "Entkoppelt" ;;
+mirror_recv) f=$(P from); case "$f" in *[!A-Za-z0-9._-]*|"") err "Ungueltig";; esac; mirror_recv "$f" && ok "bereit" || err "Datenplatte nicht beschreibbar" ;;
+esac
+
+authed || out '{"ok":false,"auth":true,"msg":"Anmeldung noetig"}'
+find $SD -name 's.*' -mmin +720 -delete 2>/dev/null
+
+case "$A" in
+status)
+  read up _ < /proc/uptime; read l1 l5 l15 _ < /proc/loadavg
+  mt=$(awk '/MemTotal/{print $2}' /proc/meminfo); ma=$(awk '/MemAvailable/{print $2}' /proc/meminfo)
+  f=$(rd /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq); g=$(rd /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
+  t=; fan=; for h in /sys/class/hwmon/hwmon*; do [ -f $h/temp1_input ] && t=$(rd $h/temp1_input); [ -f $h/fan1_input ] && fan=$(rd $h/fan1_input); done
+  [ -n "$t" ] || t=$(rd /sys/class/thermal/thermal_zone0/temp)
+  ip4=$(ip -4 -o addr show eth0 | awk '{print $4}' | head -1); ip6=$(ip -6 -o addr show eth0 scope global | awk '{print $4}' | head -1)
+  spd=$(rd /sys/class/net/eth0/speed); mac=$(rd /sys/class/net/eth0/address)
+  rx=$(rd /sys/class/net/eth0/statistics/rx_bytes); tx=$(rd /sys/class/net/eth0/statistics/tx_bytes)
+  bc=$(fw_printenv -n bootcmd 2>/dev/null)
+  cfgp=false; cfg_persistent && cfgp=true
+  disks=; for b in /sys/block/sd?; do [ -e "$b" ] || continue; d=${b##*/}
+    sz=$(( $(rd $b/size) / 2048 )); mdl=$(rd $b/device/model | sed 's/ *$//')
+    st=active; hdparm -C /dev/$d 2>/dev/null | grep -q standby && st=standby
+    parts=; for p in $b/${d}[0-9]*; do [ -e "$p" ] || continue; pn=${p##*/}
+      psz=$(( $(rd $p/size) / 2048 )); typ=$(blkid /dev/$pn 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+      mp=$(awk -v d=/dev/$pn '$1==d{print $2; exit}' /proc/mounts); mo=$(awk -v d=/dev/$pn '$1==d{split($4,o,",");print o[1]; exit}' /proc/mounts)
+      used=; total=; [ -n "$mp" ] && set -- $(df -k "$mp" | awk 'NR==2{print $2, $3}') && total=$1 && used=$2
+      parts="$parts{\"name\":\"$pn\",\"mb\":$psz,\"type\":\"$(js "$typ")\",\"mount\":\"$(js "$mp")\",\"mode\":\"$mo\",\"cfgmode\":\"$(mount_mode $pn)\",\"kb_total\":\"$total\",\"kb_used\":\"$used\"},"
+    done
+    disks="$disks{\"name\":\"$d\",\"mb\":$sz,\"model\":\"$(js "$mdl")\",\"state\":\"$st\",\"parts\":[${parts%,}]},"
+  done
+  leds=; for l in /sys/class/leds/*; do [ -e "$l" ] || continue; n=${l##*/}; tr=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' $l/trigger); leds="$leds{\"name\":\"$n\",\"trigger\":\"$tr\",\"on\":$(rd $l/brightness)},"; done
+  svcs=; for s in /opt/etc/init.d/S*; do [ -x "$s" ] || continue; n=${s##*/}; r=false; "$s" check 2>/dev/null | grep -qi alive && r=true; svcs="$svcs{\"name\":\"$n\",\"running\":$r},"; done
+  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
+
+config)
+  o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do eval v=\$$k; o="$o\"$k\":\"$(js "$v")\","; done
+  out "{${o%,}}" ;;
+
+config_set)
+  bad=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do
+    printf '%s' "$BODY" | tr '&' '\n' | grep -q "^$k=" || continue
+    cfg_set "$k" "$(P $k)" || bad="$bad $k"; done
+  [ -n "$bad" ] && err "Ungueltige Zeichen in:$bad"
+  cfg_load; apply_cpu; apply_leds; apply_spindown; apply_wol; apply_schedule; start_base_services
+  msg="Gespeichert"; cfg_persistent || msg="Gespeichert, aber nur im RAM: Einstellungsspeicher unter System einrichten"
+  ok "$msg. Netzwerk-, Port- und Passwortaenderungen gelten nach Neustart." ;;
+
+cfg_format)
+  [ "$(P confirm)" = yes ] || err "Bestaetigung fehlt"
+  cfg_format && ok "Einstellungsspeicher auf NAND eingerichtet" || err "Einrichten fehlgeschlagen" ;;
+
+mount)
+  d=$(P dev); m=$(P mode); case "$d" in sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  case "$m" in ro|rw|off) ;; *) err "Ungueltiger Modus";; esac
+  n=; for e in $MOUNTS; do [ "${e%%:*}" = "$d" ] || n="$n $e"; done; n="${n# } $d:$m"; cfg_set MOUNTS "${n# }"
+  cfg_load
+  if grep -q "^/dev/$d " /proc/mounts; then
+    if [ "$m" = off ]; then umount /mnt/$d || err "Aushaengen fehlgeschlagen (in Benutzung?)"; else mount -o remount,$m /dev/$d || err "Umschalten fehlgeschlagen"; fi
+  fi
+  mount_all; ok "$d: $m" ;;
+
+data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Fehler" ;;
+
+mkfs)
+  d=$(P dev); [ "$(P confirm)" = "$d" ] || err "Bestaetigung fehlt"
+  case "$d" in sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  grep -q "^/dev/$d " /proc/mounts && { umount /dev/$d || err "Partition ist in Benutzung"; }
+  r=$(mke2fs -F -t ext4 -L "$(P label)" /dev/$d 2>&1) && ok "$d formatiert (ext4)" || err "$r" ;;
+
+spindown_now) for x in /dev/sd?; do hdparm -y $x >/dev/null 2>&1; done; ok "Platten schlafen" ;;
+
+led)
+  n=$(P name); v=$(P trigger); [ -d "/sys/class/leds/$n" ] || err "Unbekannte LED"
+  echo "$v" > "/sys/class/leds/$n/trigger" 2>/dev/null || err "Trigger nicht verfuegbar"; ok "$n: $v" ;;
+
+led_triggers) out "\"$(js "$(sed 's/[][]//g' "$(ls -d /sys/class/leds/* | head -1)/trigger")")\"" ;;
+
+boot)
+  case "$(P mode)" in
+    stock) fw_setenv bootcmd 'run bootcmd_stock' && cfg_set REARM 0 && ok "Naechster Start: Slot 1 (Rueckfall)" ;;
+    own) cfg_set REARM 1; fw_setenv bootcmd 'run bootcmd_test' && ok "Naechster Start: Slot 2" ;;
+    *) err "Unbekannt" ;;
+  esac ;;
+
+reboot) ( sleep 2; reboot ) >/dev/null 2>&1 & ok "Neustart..." ;;
+poweroff) ( sleep 2; poweroff ) >/dev/null 2>&1 & ok "Fahre herunter..." ;;
+
+upload)
+  rm -f /tmp/update.img; head -c "${CONTENT_LENGTH:-0}" > /tmp/update.img
+  imgcheck() {
+    s=$(wc -c < /tmp/update.img); mg=$(head -c 4 /tmp/update.img | od -An -tx1 | tr -d ' \n')
+    [ "$mg" = 27051956 ] || { rm -f /tmp/update.img; err "Keine uImage-Datei (Magic $mg)"; }
+    [ "$s" -lt 10485760 ] || { rm -f /tmp/update.img; err "Zu gross fuer kernel_2 (max 10 MB)"; }
+    nm=$(dd if=/tmp/update.img bs=1 skip=32 count=32 2>/dev/null | tr -d '\000')
+    out "{\"ok\":true,\"size\":$s,\"name\":\"$(js "$nm")\",\"sha256\":\"$(sha256sum /tmp/update.img | cut -d' ' -f1)\"}"; }
+  imgcheck ;;
+
+update_url)
+  u=$(P url); case "$u" in http://*|https://*) ;; *) err "Nur http(s)-Adressen";; esac
+  rm -f /tmp/update.img; wget -q -O /tmp/update.img "$u" || err "Download fehlgeschlagen"
+  CONTENT_LENGTH=0; s=$(wc -c < /tmp/update.img); mg=$(head -c 4 /tmp/update.img | od -An -tx1 | tr -d ' \n')
+  [ "$mg" = 27051956 ] && [ "$s" -lt 10485760 ] || { rm -f /tmp/update.img; err "Keine gueltige uImage-Datei"; }
+  nm=$(dd if=/tmp/update.img bs=1 skip=32 count=32 2>/dev/null | tr -d '\000')
+  out "{\"ok\":true,\"size\":$s,\"name\":\"$(js "$nm")\",\"sha256\":\"$(sha256sum /tmp/update.img | cut -d' ' -f1)\"}" ;;
+
+flash)
+  [ -f /tmp/update.img ] || err "Kein Image hochgeladen"
+  h=$(sha256sum /tmp/update.img | cut -d' ' -f1); [ "$(P sha256)" = "$h" ] || err "Pruefsumme passt nicht"
+  sl=$(P slot); [ "$sl" = 1 ] || sl=2
+  n=$(mtdnum kernel_$sl); [ -n "$n" ] || err "kernel_$sl nicht gefunden"
+  s=$(wc -c < /tmp/update.img)
+  flash_eraseall -q /dev/mtd$n || err "Loeschen fehlgeschlagen"
+  nandwrite -p /dev/mtd$n /tmp/update.img >/dev/null 2>&1 || err "Schreiben fehlgeschlagen"
+  r=$(nanddump -q -l "$s" /dev/mtd$n 2>/dev/null | head -c "$s" | sha256sum | cut -d' ' -f1)
+  [ "$r" = "$h" ] || err "Kontrolle fehlgeschlagen! NICHT neu starten. Gelesen: $r"
+  [ "$sl" = 1 ] && ok "Rueckfall-Kernel (Slot 1) geschrieben und geprueft."
+  cfg_set REARM 1; fw_setenv bootcmd 'run bootcmd_test'
+  ok "Neuer Kernel geschrieben und geprueft. Gilt nach Neustart. Haengt er, startet nach Strom-Trennen Slot 1." ;;
+
+exec)
+  c=$(P cmd); w=$(P cwd); [ -d "$w" ] || w=/
+  r=$(cd "$w" && timeout 60 sh -c "$c; echo; echo \"@@CWD@@\$(pwd)\"" 2>&1 </dev/null)
+  nw=$(printf '%s\n' "$r" | sed -n 's/^@@CWD@@//p' | tail -1); [ -n "$nw" ] || nw=$w
+  r=$(printf '%s\n' "$r" | grep -v '^@@CWD@@')
+  out "{\"ok\":true,\"out\":\"$(js "$r")\",\"cwd\":\"$(js "$nw")\"}" ;;
+
+log) out "{\"ok\":true,\"out\":\"$(js "$(dmesg | tail -${LINES:-200})")\"}" ;;
+
+pkg_setup)
+  grep -q " /opt " /proc/mounts || err "Paketverwaltung braucht eine beschreibbare Datenplatte (Speicher: Datenplatte auf rw stellen, neu starten)"
+  [ -x /opt/bin/opkg ] && ok "Paketverwaltung ist schon eingerichtet"
+  r=$(wget -q -O - http://bin.entware.net/armv5sf-k3.2/installer/generic.sh | sh 2>&1 | tail -15) && [ -x /opt/bin/opkg ] && ok "Entware eingerichtet" || err "$r" ;;
+
+pkg_list)
+  [ -x /opt/bin/opkg ] || err "Paketverwaltung nicht eingerichtet"
+  q=$(P q)
+  if [ -n "$q" ]; then r=$(opkg list 2>/dev/null | grep -i -- "$q" | head -80); else r=$(opkg list-installed 2>/dev/null); fi
+  out "{\"ok\":true,\"out\":\"$(js "$r")\"}" ;;
+
+pkg)
+  [ -x /opt/bin/opkg ] || err "Paketverwaltung nicht eingerichtet"
+  n=$(P name); case "$n" in *[!A-Za-z0-9._+-]*|"") err "Ungueltiger Paketname";; esac
+  case "$(P op)" in
+    install) r=$(opkg install "$n" 2>&1) ;; remove) r=$(opkg remove "$n" 2>&1) ;;
+    update) r=$(opkg update 2>&1) ;; upgrade) r=$(opkg update 2>&1; opkg upgrade 2>&1) ;; *) err "Unbekannt" ;;
+  esac
+  out "{\"ok\":true,\"out\":\"$(js "$r")\"}" ;;
+
+svc)
+  n=$(P name); case "$n" in S[0-9]*) ;; *) err "Ungueltig";; esac; [ -x "/opt/etc/init.d/$n" ] || err "Nicht gefunden"
+  case "$(P op)" in start|stop|restart) r=$(/opt/etc/init.d/$n "$(P op)" 2>&1);; *) err "Unbekannt";; esac
+  ok "$r" ;;
+
+sshkey)
+  k=$(P key); case "$k" in ssh-*|ecdsa-*) ;; *) err "Kein gueltiger oeffentlicher Schluessel";; esac
+  cfg_persistent || err "Erst den Einstellungsspeicher einrichten"
+  printf '%s\n' "$k" >> /cfg/authorized_keys; mkdir -p /root/.ssh; cp /cfg/authorized_keys /root/.ssh/authorized_keys; ok "Schluessel hinzugefuegt" ;;
+
+backup)
+  printf 'Content-Type: application/gzip\r\nContent-Disposition: attachment; filename="%s-einstellungen-%s.tgz"\r\n\r\n' "$(hostname)" "$(date +%Y%m%d)"
+  tar czf - -C /cfg . 2>/dev/null; exit 0 ;;
+
+restore)
+  rm -f /tmp/restore.tgz; head -c "${CONTENT_LENGTH:-0}" > /tmp/restore.tgz
+  tar tzf /tmp/restore.tgz 2>/dev/null | grep -q 'nsa325.conf$' || { rm -f /tmp/restore.tgz; err "Keine gueltige Sicherung"; }
+  tar tzf /tmp/restore.tgz | grep -qE '(^/|\.\./)' && { rm -f /tmp/restore.tgz; err "Ungueltige Pfade in der Sicherung"; }
+  tar xzf /tmp/restore.tgz -C /cfg && sync; rm -f /tmp/restore.tgz; ok "Wiederhergestellt. Gilt nach Neustart." ;;
+
+mail_test) cfg_load; [ -n "$MAIL_TO" ] || err "Empfaenger fehlt"; notify "Testnachricht" "E-Mail-Benachrichtigung funktioniert." && ok "Testmail an $MAIL_TO gesendet" || err "Versand fehlgeschlagen" ;;
+usbcopy) ( usb_copy ) >/dev/null 2>&1 & ok "USB-Kopie gestartet" ;;
+health) out "{\"temp\":\"$(temp_now)\",\"smart\":\"$(js "$(cat /tmp/smart.status 2>/dev/null)")\",\"ups\":\"$(js "$(cat /tmp/ups.status 2>/dev/null)")\",\"ddns\":\"$(js "$(cat /tmp/ddns.status 2>/dev/null)")\",\"smartctl\":$(command -v smartctl >/dev/null && echo true || echo false),\"upsc\":$(command -v upsc >/dev/null && echo true || echo false),\"ethtool\":$(command -v ethtool >/dev/null && echo true || echo false)}" ;;
+
+cluster_new) k=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); cfg_set CLUSTER_KEY "$k"; cfg_set PEER_HOST ""; out "{\"ok\":true,\"key\":\"$k\"}" ;;
+cluster_join)
+  ip=$(P ip); k=$(P key); case "$ip" in *[!0-9.]*|"") err "Ungueltige Adresse";; esac; case "$k" in *[!0-9a-f]*|"") err "Ungueltiger Schluessel";; esac
+  cfg_set PEER_HOST "$ip"; cfg_set CLUSTER_KEY "$k"; cfg_load
+  r=$(peer_call peer_hello); case "$r" in *'"ok":true'*) ok "Verbund mit $ip hergestellt";; *) cfg_set PEER_HOST ""; err "Partner antwortet nicht oder Schluessel falsch";; esac ;;
+cluster_leave) peer_call peer_unpair >/dev/null; cfg_set PEER_HOST ""; cfg_set CLUSTER_KEY ""; ok "Verbund aufgeloest" ;;
+cluster)
+  p=null; [ -n "$PEER_HOST" ] && { r=$(peer_call peer_status); case "$r" in *'"ok":true'*) p=$r;; esac; }
+  out "{\"ok\":true,\"key\":$([ -n "$CLUSTER_KEY" ] && echo true || echo false),\"peer_host\":\"$PEER_HOST\",\"peer\":$p,\"mirror_last\":\"$(cat /tmp/mirror.last 2>/dev/null)\",\"downloads\":[$(dl_list | sed 's/,$//')]}" ;;
+dl_add)
+  url=$(P url); case "$url" in http://*|https://*|ftp://*) ;; *) err "Nur http(s)/ftp";; esac
+  [ "$(P split)" = 0 ] && DL_SPLIT=0; w=$(dl_route "$url") && ok "Download gestartet ($w)" || err "Datenplatte nicht beschreibbar" ;;
+aria_secret) k=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); cfg_set ARIA_SECRET "$k"; out "{\"ok\":true,\"secret\":\"$k\"}" ;;
+aria_info) out "{\"ok\":true,\"secret\":\"$ARIA_SECRET\"}" ;;mirror_now) ( mirror_push ) >/dev/null 2>&1 & ok "Spiegelung gestartet" ;;
+
+*) err "Unbekannte Aktion" ;;
+esac

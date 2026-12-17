@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anmelden · Zy-DE-OS</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#05060a;color:#e8eaf2;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+.wrap{position:relative;z-index:1;height:100%;display:grid;place-items:center;padding:20px}
+.box{width:min(380px,100%);padding:30px 28px;border-radius:20px;background:rgba(14,16,24,.55);border:1px solid rgba(255,255,255,.09);backdrop-filter:blur(18px) saturate(140%);box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
+.dev{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8d95ad}
+h1{margin:6px 0 2px;font-size:26px;letter-spacing:-.02em;background:linear-gradient(90deg,#7aa2ff,#b28bff 55%,#5ee0c8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.bd{font:12px ui-monospace,Consolas,monospace;color:#8d95ad}.bd b{color:#c8cde0;font-weight:500}
+form{margin-top:24px;display:grid;gap:12px}
+label{font-size:12px;color:#8d95ad;display:grid;gap:6px}
+input{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);border-radius:11px;padding:11px 13px;color:#fff;font:inherit;outline:0;transition:.15s}
+input:focus{border-color:#7aa2ff;box-shadow:0 0 0 4px rgba(122,162,255,.18)}
+button{margin-top:6px;padding:12px;border:0;border-radius:11px;font:600 14px inherit;font-family:inherit;color:#fff;cursor:pointer;background:linear-gradient(90deg,#4f7cff,#8d6bff);box-shadow:0 10px 30px rgba(110,110,255,.35);transition:.15s}
+button:hover{filter:brightness(1.1)}button:disabled{opacity:.6;cursor:default}
+.msg{min-height:20px;font-size:13px;color:#ff7a80}
+.lock{display:flex;gap:7px;align-items:center;font-size:11.5px;color:#7d859b;margin-top:14px}.lock svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2}
+.shake{animation:sh .35s}@keyframes sh{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+</style></head><body>
+<canvas id="bg"></canvas>
+<div class="wrap"><div class="box" id="box">
+ <div class="dev">ZyXEL NSA325v2</div>
+ <h1>Zy-DE-OS</h1>
+ <div class="bd">build <b id="bn">…</b> · <span id="host">nsa325</span> · Linux <span id="kv">…</span></div>
+ <form id="f" autocomplete="on">
+  <label>Benutzername<input id="u" name="username" value="admin" autocomplete="username" required></label>
+  <label>Passwort<input id="p" name="password" type="password" autocomplete="current-password" required autofocus></label>
+  <div class="msg" id="m"></div>
+  <button id="b">Anmelden</button>
+ </form>
+ <div class="lock"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Challenge-Response: das Passwort verlässt den Browser nie im Klartext</div>
+</div></div>
+<script>
+/* SHA-256 (crypto.subtle gibt es ueber http im LAN nicht) */
+function sha256(s){const K=[],H=[];let p=2,n=0;const f=x=>(x-(x|0))*4294967296|0;while(n<64){let q=1;for(let d=2;d*d<=p;d++)if(p%d==0){q=0;break}if(q){if(n<8)H[n]=f(Math.pow(p,1/2));K[n++]=f(Math.cbrt(p))}p++}
+ const b=new TextEncoder().encode(s),l=b.length,w=new Uint32Array(((l+9+63>>6)<<4));for(let i=0;i<l;i++)w[i>>2]|=b[i]<<(24-(i&3)*8);w[l>>2]|=0x80<<(24-(l&3)*8);w[w.length-1]=l*8;
+ const r=(x,k)=>x>>>k|x<<32-k,W=new Uint32Array(64);let h=H.slice();
+ for(let j=0;j<w.length;j+=16){for(let i=0;i<64;i++)W[i]=i<16?w[j+i]:(r(W[i-2],17)^r(W[i-2],19)^W[i-2]>>>10)+W[i-7]+(r(W[i-15],7)^r(W[i-15],18)^W[i-15]>>>3)+W[i-16];
+  let [a,B,c,d,e,F,g,k]=h;for(let i=0;i<64;i++){const t1=k+(r(e,6)^r(e,11)^r(e,25))+(e&F^~e&g)+K[i]+W[i]|0,t2=(r(a,2)^r(a,13)^r(a,22))+(a&B^a&c^B&c)|0;k=g;g=F;F=e;e=d+t1|0;d=c;c=B;B=a;a=t1+t2|0}
+  h=[a,B,c,d,e,F,g,k].map((v,i)=>v+h[i]|0)}return h.map(v=>(v>>>0).toString(16).padStart(8,'0')).join('')}
+console.assert(sha256('abc')=='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad','sha256');
+const $=id=>document.getElementById(id),api=(a,b)=>fetch('/cgi-bin/api?a='+a,b?{method:'POST',body:new URLSearchParams(b)}:{}).then(r=>r.json());
+api('info').then(i=>{$('bn').textContent=i.build||'?';$('host').textContent=i.host;$('kv').textContent=i.kernel;if(!i.auth||i.in)location.replace('/index.html')}).catch(()=>{});
+$('f').onsubmit=async e=>{e.preventDefault();$('b').disabled=true;$('m').textContent='';
+ try{const u=$('u').value,{n}=await api('nonce'),j=await api('login',{u,n,h:sha256(n+':'+sha256(u+':'+$('p').value))});
+  if(j.ok){$('box').style.transition='.4s';$('box').style.opacity=0;$('box').style.transform='scale(.96)';setTimeout(()=>location.replace('/index.html'),350);return}
+  $('m').textContent=j.msg;$('box').classList.remove('shake');void $('box').offsetWidth;$('box').classList.add('shake');$('p').select()}
+ catch(x){$('m').textContent='Keine Verbindung zum NAS'}$('b').disabled=false};
+/* Hintergrund: Datenstroeme zwischen Knoten, Aurora-Licht, Maus zieht an */
+const c=$('bg'),x=c.getContext('2d');let W,H,P=[],M={x:-1e4,y:-1e4},t=0;
+function rs(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);const n=Math.min(110,W*H/14000|0);
+ P=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.3,vy:(Math.random()-.5)*.3,h:200+Math.random()*120}))}
+addEventListener('resize',rs);addEventListener('pointermove',e=>{M.x=e.clientX;M.y=e.clientY});rs();
+const pk=[];function frame(){t+=.004;x.fillStyle='#05060a';x.fillRect(0,0,W,H);
+ for(let i=0;i<3;i++){const gx=W*(.5+.38*Math.sin(t*(1+i*.3)+i*2)),gy=H*(.5+.33*Math.cos(t*(.8+i*.25)+i)),g=x.createRadialGradient(gx,gy,0,gx,gy,Math.max(W,H)*.55);
+  g.addColorStop(0,['rgba(80,110,255,.20)','rgba(150,90,255,.16)','rgba(40,210,180,.12)'][i]);g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,H)}
+ for(const p of P){const dx=M.x-p.x,dy=M.y-p.y,d=Math.hypot(dx,dy);if(d<200){p.vx+=dx/d*.012;p.vy+=dy/d*.012}p.vx*=.99;p.vy*=.99;p.x=(p.x+p.vx+W)%W;p.y=(p.y+p.vy+H)%H}
+ x.lineWidth=1;for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j],d=Math.hypot(a.x-b.x,a.y-b.y);if(d<130){x.strokeStyle=`hsla(${a.h},90%,70%,${(1-d/130)*.25})`;x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke();
+  if(Math.random()<.0008&&pk.length<40)pk.push({a,b,s:0})}}
+ for(const p of P){x.fillStyle=`hsla(${p.h},90%,75%,.8)`;x.beginPath();x.arc(p.x,p.y,1.6,0,7);x.fill()}
+ for(let i=pk.length-1;i>=0;i--){const k=pk[i];k.s+=.02;if(k.s>1){pk.splice(i,1);continue}const px=k.a.x+(k.b.x-k.a.x)*k.s,py=k.a.y+(k.b.y-k.a.y)*k.s;
+  x.shadowBlur=12;x.shadowColor='#9fd0ff';x.fillStyle='#dff0ff';x.beginPath();x.arc(px,py,2.2,0,7);x.fill();x.shadowBlur=0}
+ if(!RM)requestAnimationFrame(frame)}
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;frame();
+</script></body></html>

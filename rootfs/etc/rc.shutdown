@@ -1,0 +1,9 @@
+#!/bin/sh
+# Sauber herunterfahren: Dienste stoppen, Netz aus (stoppt DMA des Netzwerkchips), Platten lesend
+. /lib/nsa325.sh
+klog "fahre herunter"
+[ -x /opt/etc/init.d/rc.unslung ] && /opt/etc/init.d/rc.unslung stop >/dev/null 2>&1
+killall httpd telnetd dropbear udhcpc ntpd 2>/dev/null
+rmdir /sys/kernel/config/netconsole/nc 2>/dev/null
+ip link set eth0 down
+sync; umount -a -r 2>/dev/null; sync

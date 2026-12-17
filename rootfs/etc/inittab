@@ -1,0 +1,4 @@
+::sysinit:/etc/rc.sh
+ttyS0::respawn:/bin/cttyhack /bin/sh -l
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/rc.shutdown

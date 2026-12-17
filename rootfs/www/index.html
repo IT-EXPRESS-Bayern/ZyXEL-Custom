@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NSA325</title>
+<style>
+:root{--bg:#f4f5f7;--sf:#fff;--sf2:#eef0f3;--ln:#dfe2e7;--tx:#14171c;--mu:#6a7280;--ac:#2f6bff;--ac2:#7a5cff;--ok:#12a36b;--wa:#c98500;--er:#d93d42;--sh:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.04)}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d11;--sf:#13161c;--sf2:#1b1f27;--ln:#262b35;--tx:#e8eaee;--mu:#8a93a4;--ac:#5b8cff;--ac2:#9a83ff;--ok:#35d08f;--wa:#f0b13a;--er:#ff6269;--sh:none}}
+:root[data-t=light]{--bg:#f4f5f7;--sf:#fff;--sf2:#eef0f3;--ln:#dfe2e7;--tx:#14171c;--mu:#6a7280;--sh:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.04)}
+:root[data-t=dark]{--bg:#0b0d11;--sf:#13161c;--sf2:#1b1f27;--ln:#262b35;--tx:#e8eaee;--mu:#8a93a4;--sh:none}
+*{box-sizing:border-box}html,body{margin:0}body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--ln)}
+.hd{max-width:1240px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;white-space:nowrap}.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 20%,transparent)}
+.brand.off .dot{background:var(--er);box-shadow:0 0 0 4px color-mix(in srgb,var(--er) 20%,transparent)}
+.tabs{display:flex;gap:2px;overflow-x:auto;flex:1;scrollbar-width:none}.tabs a{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:8px;color:var(--mu);cursor:pointer;white-space:nowrap;text-decoration:none}
+.tabs a:hover{color:var(--tx);background:var(--sf2)}.tabs a.on{color:var(--tx);background:var(--sf);box-shadow:var(--sh);outline:1px solid var(--ln)}
+.ib{background:none;border:1px solid var(--ln);color:var(--mu);border-radius:8px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer}.ib:hover{color:var(--tx)}
+kbd{font:11px ui-monospace,Consolas,monospace;border:1px solid var(--ln);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--mu)}
+main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}.sec{display:none}.sec.on{display:block;animation:fi .18s}@keyframes fi{from{opacity:0;transform:translateY(4px)}}
+h2{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}.lead{color:var(--mu);margin:0 0 18px}
+h3{font-size:12px;margin:0 0 12px;color:var(--mu);font-weight:600;text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:8px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(12,1fr)}.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+@media(max-width:980px){.c3,.c4{grid-column:span 6}.c5,.c6,.c7,.c8{grid-column:span 12}}@media(max-width:600px){.c3,.c4{grid-column:span 12}.hd{flex-wrap:wrap}.tabs{order:3;flex-basis:100%}}
+.card{background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:16px 18px;box-shadow:var(--sh);min-width:0}
+.stat{display:flex;gap:14px;align-items:center}.ring{position:relative;width:64px;height:64px;flex-shrink:0}.ring svg{width:64px;height:64px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:7}.ring .bg{stroke:var(--sf2)}.ring .fg{stroke:var(--ac);stroke-linecap:round;transition:stroke-dashoffset .6s}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:13px}.k{color:var(--mu);font-size:12.5px}.v{font-size:22px;font-weight:650;letter-spacing:-.02em}.v small{font-size:12px;color:var(--mu);font-weight:400;margin-left:4px}
+canvas.sp{width:100%;height:120px;display:block;margin-top:8px;cursor:crosshair}
+.chart{position:relative}.tip{position:absolute;top:4px;pointer-events:none;background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:3px 8px;font-size:12px;box-shadow:var(--sh);white-space:nowrap;display:none}
+.hero{display:flex;gap:26px;align-items:center;flex-wrap:wrap}.hero svg.dev{width:230px;max-width:100%;height:auto;flex-shrink:0}
+.dev .body{fill:var(--sf2);stroke:var(--ln);stroke-width:2}.dev .bay{fill:var(--bg);stroke:var(--ln)}.dev .bay.on{stroke:var(--ac)}.dev .slot{fill:var(--ln)}
+.dev .led{fill:var(--ln);transition:fill .3s}.dev .led.g{fill:#2ee08a;filter:drop-shadow(0 0 4px #2ee08a)}.dev .led.r{fill:#ff4d55;filter:drop-shadow(0 0 4px #ff4d55)}.dev .led.o{fill:#ffa62b;filter:drop-shadow(0 0 4px #ffa62b)}
+.dev .blink{animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:.25}}
+.dev text{font:600 9px system-ui;fill:var(--mu)}.score{font-size:34px;font-weight:700;letter-spacing:-.03em}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mu)}.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.disk{display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--ln)}.disk:first-of-type{border-top:0;padding-top:0}
+.dico{width:40px;height:40px;border-radius:10px;background:var(--sf2);display:grid;place-items:center;color:var(--mu);flex-shrink:0}.dico.ok{color:var(--ok)}
+.bar{height:8px;background:var(--sf2);border-radius:5px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:5px;transition:width .6s}
+.bar.wa i{background:var(--wa)}.bar.er i{background:var(--er)}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:20px;font-size:12px;background:var(--sf2);color:var(--mu);white-space:nowrap}
+.tag.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}.tag.wa{color:var(--wa);background:color-mix(in srgb,var(--wa) 12%,transparent)}.tag.er{color:var(--er);background:color-mix(in srgb,var(--er) 12%,transparent)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp1{flex:1}.mt{margin-top:14px}
+button{background:var(--sf);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:7px 13px;font:inherit;cursor:pointer;display:inline-flex;gap:7px;align-items:center}
+button:hover{border-color:var(--ac)}button:disabled{opacity:.5;cursor:default}button.p{background:var(--ac);border-color:var(--ac);color:#fff}button.d{color:var(--er)}button.d:hover{border-color:var(--er)}
+input,select{background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:7px 10px;font:inherit;width:100%;min-width:0}input:focus,select:focus{outline:2px solid color-mix(in srgb,var(--ac) 35%,transparent);border-color:var(--ac)}
+.f{display:grid;grid-template-columns:minmax(140px,220px) 1fr;gap:10px 16px;align-items:center}.f label{color:var(--mu)}@media(max-width:600px){.f{grid-template-columns:1fr}}
+.sw{position:relative;width:40px;height:22px;flex-shrink:0}.sw input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer;z-index:1}.sw span{position:absolute;inset:0;background:var(--ln);border-radius:20px;transition:.2s}
+.sw span:after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.sw input:checked+span{background:var(--ac)}.sw input:checked+span:after{left:21px}
+table{width:100%;border-collapse:collapse}td,th{padding:9px 8px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:middle}th{color:var(--mu);font-weight:500;font-size:12px}tr:last-child td{border-bottom:0}
+pre{background:#0a0c10;color:#d6dae2;border-radius:10px;padding:14px;overflow:auto;max-height:62vh;margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.hint{color:var(--mu);font-size:12.5px;margin:10px 0 0}.drop{border:2px dashed var(--ln);border-radius:12px;padding:26px;text-align:center;color:var(--mu);cursor:pointer;transition:.15s}.drop.hv,.drop:hover{border-color:var(--ac);color:var(--tx)}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:12px}.slot{border:1px solid var(--ln);border-radius:12px;padding:14px}.slot.act{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 6%,transparent)}
+.pkgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.pk{border:1px solid var(--ln);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}.pk b{font-size:13.5px}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:20;max-width:min(420px,calc(100vw - 32px))}
+.toast{background:var(--sf);border:1px solid var(--ln);border-left:3px solid var(--ok);border-radius:10px;padding:10px 14px;box-shadow:0 8px 30px rgba(0,0,0,.18);animation:fi .2s}.toast.bad{border-left-color:var(--er)}
+#pal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:30;padding-top:12vh}#pal.on{display:block}
+#pal>div{max-width:560px;margin:0 auto;background:var(--sf);border:1px solid var(--ln);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#pal input{border:0;border-bottom:1px solid var(--ln);border-radius:0;padding:14px 16px;font-size:15px;background:var(--sf)}#pal input:focus{outline:0}
+#pl{max-height:50vh;overflow:auto;padding:6px}#pl div{padding:9px 12px;border-radius:8px;cursor:pointer;display:flex;gap:10px;align-items:center}#pl div.on{background:var(--sf2)}
+dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:var(--tx);padding:20px;max-width:440px;width:calc(100% - 32px)}dialog::backdrop{background:rgba(0,0,0,.4)}
+.topo{width:100%;height:auto;display:block}.topo .nd{fill:var(--sf2);stroke:var(--ln);stroke-width:1.5}.topo .nd.on{stroke:var(--ac)}.topo text{fill:var(--tx);font:600 13px system-ui}.topo .sub{fill:var(--mu);font:11px system-ui}
+.topo .ln{stroke:var(--ln);stroke-width:3;stroke-linecap:round}.topo .ln.on{stroke:url(#lg);stroke-dasharray:6 8;animation:fl 1s linear infinite}@keyframes fl{to{stroke-dashoffset:-14}}
+.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.mode{border:1px solid var(--ln);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}.mode b{display:flex;gap:8px;align-items:center}
+.key{font:13px ui-monospace,Consolas,monospace;word-break:break-all;background:var(--sf2);padding:8px 10px;border-radius:8px}
+.ev{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--ln);font-size:13px}.ev:first-child{border-top:0}.ev time{color:var(--mu);font:12px ui-monospace,Consolas,monospace;min-width:62px}.ev .d{width:8px;height:8px;border-radius:50%;margin-top:6px;flex-shrink:0;background:var(--ac)}.ev .d.er{background:var(--er)}.ev .d.wa{background:var(--wa)}
+.term{display:flex;flex-direction:column;height:66vh}.term pre{flex:1;max-height:none;border-radius:10px 10px 0 0}.term .in{display:flex;background:#0a0c10;border-top:1px solid #222;border-radius:0 0 10px 10px;padding:8px 12px;gap:8px;align-items:center;font:12.5px ui-monospace,Consolas,monospace;color:#7fd8a8}
+.term input{background:none;border:0;color:#e8eaee;font:inherit;padding:0}.term input:focus{outline:0}
+</style></head><body>
+<svg style="display:none"><defs>
+<symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+<symbol id="i-disk" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+<symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+<symbol id="i-pkg" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></symbol>
+<symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="i-sys" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 9h6M9 13h6M9 17h4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+<symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+<symbol id="i-clu" viewBox="0 0 24 24"><rect x="2" y="7" width="7" height="10" rx="1.5"/><rect x="15" y="7" width="7" height="10" rx="1.5"/><path d="M9 12h6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+</defs></svg>
+<header><div class="hd">
+ <div class="brand" id="brand"><span class="dot"></span><span id="hn">NSA325</span></div>
+ <nav class="tabs" id="tabs"></nav>
+ <button class="ib" title="Suchen (Strg+K)" onclick="palOpen()"><svg class="i"><use href="#i-search"/></svg></button>
+ <button class="ib" title="Hell/Dunkel" onclick="theme()"><svg class="i"><use href="#i-moon"/></svg></button>
+ <button class="ib" title="Abmelden" onclick="logout()"><svg class="i"><use href="#i-power"/></svg></button>
+</div></header>
+<main>
+<section id="dash" class="sec">
+ <h2>Übersicht</h2><p class="lead" id="sub">Verbinde ...</p>
+ <div class="grid">
+  <div class="card c12"><div class="hero"><svg class="dev" viewBox="0 0 230 120" id="devsvg"></svg>
+   <div class="sp1"><div class="k">Zustand</div><div class="score" id="score">–</div><div class="k" id="scoretxt"></div><div class="chips" id="chips"></div></div></div></div>
+  <div class="card c3"><div class="stat"><div class="ring" id="r-cpu"></div><div><div class="k">Last (1 min)</div><div class="v" id="v-load">–</div><div class="k" id="v-freq"></div></div></div></div>
+  <div class="card c3"><div class="stat"><div class="ring" id="r-mem"></div><div><div class="k">Arbeitsspeicher</div><div class="v" id="v-mem">–</div><div class="k" id="v-mem2"></div></div></div></div>
+  <div class="card c3"><div class="stat"><div class="ring" id="r-tmp"></div><div><div class="k">Temperatur</div><div class="v" id="v-tmp">–</div><div class="k" id="v-fan"></div></div></div></div>
+  <div class="card c3"><div class="stat"><div class="ring" id="r-up"></div><div><div class="k">Laufzeit</div><div class="v" id="v-up">–</div><div class="k" id="v-kern"></div></div></div></div>
+  <div class="card c7"><h3>Netzwerk<span class="sp1"></span><span class="legend"><span><i style="background:var(--ac)"></i>Empfang</span><span><i style="background:var(--ac2)"></i>Senden</span></span></h3>
+   <div class="row"><div><div class="k">Empfang</div><div class="v" id="v-rx">–</div></div><div style="margin-left:24px"><div class="k">Senden</div><div class="v" id="v-tx">–</div></div><span class="sp1"></span><div style="text-align:right"><div class="k" id="v-ip"></div><div class="k" id="v-spd"></div></div></div>
+   <div class="chart"><canvas class="sp" id="c-net"></canvas><div class="tip"></div></div></div>
+  <div class="card c5"><h3>Prozessor</h3><div class="row"><div><div class="k">Last</div><div class="v" id="v-load2">–</div></div><span class="sp1"></span><div class="k" id="v-load3"></div></div><div class="chart"><canvas class="sp" id="c-cpu"></canvas><div class="tip"></div></div></div>
+  <div class="card c8"><h3>Platten</h3><div id="dd"></div></div>
+  <div class="card c8"><h3>Ereignisse<span class="sp1"></span><a class="k" style="cursor:pointer" onclick="go('log')">alle</a></h3><div id="evts" class="k">–</div></div>
+  <div class="card c4"><h3>System</h3><div id="dsys"></div>
+   <div class="row mt"><button onclick="ask('Neu starten?',()=>post('reboot'))"><svg class="i"><use href="#i-redo"/></svg>Neustart</button><button class="d" onclick="ask('Herunterfahren?',()=>post('poweroff'))"><svg class="i"><use href="#i-power"/></svg>Aus</button></div></div>
+ </div>
+</section>
+
+<section id="disk" class="sec"><h2>Speicher</h2><p class="lead">Partitionen einhängen, Datenplatte wählen, Energiesparen.</p>
+ <div class="grid">
+  <div class="card c12"><h3>Partitionen</h3><div style="overflow-x:auto"><table><thead><tr><th>Partition</th><th>Größe</th><th>Typ</th><th style="min-width:160px">Belegt</th><th>Modus</th><th></th></tr></thead><tbody id="parts"></tbody></table></div>
+   <p class="hint">Nicht eingestellte Partitionen werden nur lesend eingehängt. Die Datenplatte liegt unter /mnt/data, Pakete dort unter /opt.</p></div>
+  <div class="card c6"><h3>Energiesparen</h3><div class="f"><label>Platten schlafen nach (Min., 0 = nie)</label><input id="c_SPINDOWN_MIN" type="number" min="0" max="330"></div>
+   <div class="row mt"><button class="p" onclick="saveCfg(['SPINDOWN_MIN'])">Speichern</button><button onclick="post('spindown_now')">Jetzt schlafen legen</button></div></div>
+  <div class="card c6"><h3>Einstellungsspeicher</h3><div id="cfgstate"></div></div>
+ </div>
+</section>
+
+<section id="net" class="sec"><h2>Netzwerk &amp; Zugang</h2><p class="lead">Adresse, Zeit und Fernzugriff. Änderungen gelten nach einem Neustart.</p>
+ <div class="grid">
+  <div class="card c7"><h3>Adresse</h3><div class="f">
+   <label>Gerätename</label><input id="c_HOSTNAME">
+   <label>Adresse</label><select id="c_NET_MODE" onchange="netMode()"><option value="dhcp">automatisch (DHCP)</option><option value="static">fest</option></select>
+   <label class="st">IP/Präfix</label><input class="st" id="c_NET_IP" placeholder="192.168.178.95/24">
+   <label class="st">Gateway</label><input class="st" id="c_NET_GW">
+   <label class="st">DNS</label><input class="st" id="c_NET_DNS">
+   <label>Zeitserver</label><input id="c_NTP">
+   <label>Zeitzone (POSIX)</label><input id="c_TZ">
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['HOSTNAME','NET_MODE','NET_IP','NET_GW','NET_DNS','NTP','TZ'])">Speichern</button></div>
+  <p class="hint">Eine falsche feste IP macht das NAS unerreichbar. Dann hilft nur Telnet über eine passende Adresse im selben Netz.</p></div>
+  <div class="card c5"><h3>Zugang</h3><div class="f">
+   <label>SSH (Port 22, Schlüssel)</label><label class="sw"><input type="checkbox" id="c_SSH"><span></span></label>
+   <label>Telnet (ohne Passwort)</label><label class="sw"><input type="checkbox" id="c_TELNET"><span></span></label>
+   <label>Web-Port</label><input id="c_WEB_PORT" type="number">
+   <label>Web-Passwort (admin)</label><input id="c_WEB_PASS" type="password" autocomplete="new-password" placeholder="leer = keins">
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['SSH','TELNET','WEB_PORT','WEB_PASS'])">Speichern</button></div>
+  <h3 class="mt">DynDNS</h3><div class="f">
+   <label>Update-Adresse</label><input id="c_DDNS_URL" placeholder="https://www.duckdns.org/update?domains=...&token=...">
+   <label>Intervall (Min.)</label><input id="c_DDNS_MIN" type="number" min="1">
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['DDNS_URL','DDNS_MIN'])">Speichern</button></div>
+  <h3 class="mt">SSH-Schlüssel</h3><div class="row"><input id="sshkey" placeholder="ssh-ed25519 AAAA... name" class="sp1"><button onclick="post('sshkey',{key:val('sshkey')})">Hinzufügen</button></div></div>
+ </div>
+</section>
+
+<section id="pkg" class="sec"><h2>Dienste &amp; Pakete</h2><p class="lead">Entware für ARMv5. Dienste starten automatisch mit dem System.</p>
+ <div class="grid">
+  <div class="card c12"><h3>Dienste</h3><div id="svcs"></div></div>
+  <div class="card c12"><h3>Empfohlen</h3><div class="pkgs" id="rec"></div></div>
+  <div class="card c12"><h3>Paketsuche</h3>
+   <div class="row"><input id="pq" class="sp1" placeholder="Paket suchen" onkeydown="if(event.key=='Enter')pkgList()"><button onclick="pkgList()">Suchen</button><button onclick="pkgList(1)">Installierte</button><button onclick="pkgOp('','update')">Liste aktualisieren</button><button onclick="pkgOp('','upgrade')"><svg class="i"><use href="#i-up"/></svg>Alle aktualisieren</button></div>
+   <div class="row mt"><input id="pn" class="sp1" placeholder="Paketname"><button class="p" onclick="pkgOp(val('pn'),'install')">Installieren</button><button class="d" onclick="pkgOp(val('pn'),'remove')">Entfernen</button></div>
+   <pre id="pout" class="mt">–</pre><div class="row mt" id="pkgsetup"></div></div>
+ </div>
+</section>
+
+<section id="hw" class="sec"><h2>Hardware</h2><p class="lead">Prozessor, LEDs und Tasten.</p>
+ <div class="grid">
+  <div class="card c4"><h3>Prozessor</h3><div class="f"><label>Taktsteuerung</label><select id="c_CPU_GOV"><option>ondemand</option><option>powersave</option><option>performance</option><option>conservative</option><option>schedutil</option></select></div>
+   <div class="row mt"><button class="p" onclick="saveCfg(['CPU_GOV'])">Speichern</button></div></div>
+  <div class="card c8"><h3>Tasten</h3><div class="f">
+   <label>Power</label><select id="c_BTN_POWER"><option value="poweroff">herunterfahren</option><option value="reboot">neu starten</option><option value="none">nichts</option></select>
+   <label>Reset</label><select id="c_BTN_RESET"><option value="reboot">neu starten</option><option value="stock">Rückfall-Kernel starten</option><option value="none">nichts</option></select>
+   <label>Copy</label><select id="c_BTN_COPY"><option value="usbcopy">USB-Platte auf Datenplatte kopieren</option><option value="none">nichts</option><option value="reboot">neu starten</option><option value="stock">Rückfall-Kernel starten</option></select>
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['BTN_POWER','BTN_RESET','BTN_COPY'])">Speichern</button></div><p class="hint">Gilt nach Neustart.</p></div>
+  <div class="card c6"><h3>Temperatur &amp; Schutz</h3><div class="row"><span class="k sp1">Aktuell</span><span class="tag" id="h-temp">–</span></div>
+   <div class="f mt"><label>Warnen ab (°C)</label><input id="c_TEMP_WARN" type="number"><label>Herunterfahren ab (°C)</label><input id="c_TEMP_OFF" type="number"></div>
+   <div class="row mt"><button class="p" onclick="saveCfg(['TEMP_WARN','TEMP_OFF'])">Speichern</button></div><p class="hint">Bei Warnung blinkt die rote LED und es geht eine Mail raus. Lüfterregelung und Sensor brauchen den nächsten Kernel.</p></div>
+  <div class="card c6"><h3>Platten-Gesundheit &amp; USV</h3>
+   <div class="row"><span class="k sp1">SMART</span><span class="tag" id="h-smart">–</span></div>
+   <div class="row mt"><span class="k sp1">USV</span><span class="tag" id="h-ups">–</span></div>
+   <div class="f mt"><label>USV-Name (NUT)</label><input id="c_UPS" placeholder="ups@localhost"><label>Herunterfahren unter (%)</label><input id="c_UPS_MIN" type="number"></div>
+   <div class="row mt"><button class="p" onclick="saveCfg(['UPS','UPS_MIN'])">Speichern</button></div><p class="hint" id="h-tools"></p></div>
+  <div class="card c6"><h3>Strom &amp; Zeitplan</h3><div class="f">
+   <label>Wake-on-LAN</label><label class="sw"><input type="checkbox" id="c_WOL"><span></span></label>
+   <label>Ausschalten um</label><input id="c_SCHED_OFF" placeholder="01:00 (leer = nie)">
+   <label>An Tagen (cron)</label><input id="c_SCHED_DAYS" placeholder="* oder 1-5">
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['WOL','SCHED_OFF','SCHED_DAYS'])">Speichern</button></div>
+  <p class="hint">Automatisches Einschalten und das Verhalten nach Stromausfall laufen über den Gehäuse-Controller und kommen mit dem nächsten Kernel.</p></div>
+  <div class="card c6"><h3>Copy-Taste</h3><p class="k" style="margin-top:0">Kopiert den eingesteckten USB-Datenträger nach /mnt/data/usbcopy/DATUM. Die Copy-LED blinkt dabei.</p>
+   <div class="row"><button onclick="post('usbcopy')">Jetzt kopieren</button></div></div>
+  <div class="card c12"><h3>LEDs</h3><table><tbody id="leds"></tbody></table></div>
+ </div>
+</section>
+
+<section id="sys" class="sec"><h2>System &amp; Update</h2><p class="lead">Zwei Kernel-Slots: Slot 2 nimmt Updates auf, Slot 1 ist der Rückfall bei Stromtrennung.</p>
+ <div class="grid">
+  <div class="card c12"><h3>Kernel-Slots</h3><div class="slots">
+   <div class="slot" id="sl1"><b>Slot 1 · kernel_1</b><div class="k">Rückfall-Kernel. Startet, wenn ein Start hängt und der Strom getrennt wird. Schreibgeschützt.</div></div>
+   <div class="slot" id="sl2"><b>Slot 2 · kernel_2</b><div class="k">Update-Slot. Ein neuer Kernel wird hier geschrieben und beim nächsten Start einmal getestet.</div></div></div>
+   <div class="row mt"><span id="bootinfo"></span><span class="sp1"></span><button onclick="post('boot',{mode:'own'})">Nächster Start: Slot 2</button><button onclick="post('boot',{mode:'stock'})">Nächster Start: Slot 1</button></div></div>
+  <div class="card c7"><h3>Kernel-Update</h3>
+   <label class="drop" id="drop"><input type="file" id="upf" hidden><svg class="i" style="width:28px;height:28px"><use href="#i-up"/></svg><div>uImage hierher ziehen oder klicken</div><div class="k">max. 10 MB, Ladeadresse 0x02000040</div></label>
+   <div class="row mt"><input id="upu" class="sp1" placeholder="oder Adresse: http://.../uImage"><button onclick="fromUrl()">Laden &amp; prüfen</button></div>
+   <div id="upres" class="mt"></div></div>
+  <div class="card c7"><h3>E-Mail-Benachrichtigung</h3><div class="f">
+   <label>Empfänger</label><input id="c_MAIL_TO" type="email"><label>Absender</label><input id="c_MAIL_FROM" type="email">
+   <label>SMTP-Server:Port</label><input id="c_MAIL_SMTP" placeholder="smtp.example.org:587"><label>Benutzer</label><input id="c_MAIL_USER" autocomplete="off"><label>Passwort</label><input id="c_MAIL_PASS" type="password" autocomplete="new-password">
+  </div><div class="row mt"><button class="p" onclick="saveCfg(['MAIL_TO','MAIL_FROM','MAIL_SMTP','MAIL_USER','MAIL_PASS'])">Speichern</button><button onclick="post('mail_test')">Testmail</button></div>
+  <p class="hint">Meldet Übertemperatur, SMART-Fehler, USV-Akku und Zeitplan-Abschaltung.</p></div>
+  <div class="card c5"><h3>Einstellungen sichern</h3><div class="row"><a href="/cgi-bin/api?a=backup"><button>Sicherung herunterladen</button></a>
+   <label><input type="file" id="rsf" hidden onchange="restore(this.files[0])"><button onclick="$('rsf').click()">Wiederherstellen</button></label></div>
+   <p class="hint">Enthält Passwörter und den SSH-Hostschlüssel. Sicher aufbewahren.</p></div>
+  <div class="card c5"><h3>Strom</h3><div class="row"><button onclick="ask('Neu starten?',()=>post('reboot'))"><svg class="i"><use href="#i-redo"/></svg>Neu starten</button><button class="d" onclick="ask('Herunterfahren?',()=>post('poweroff'))"><svg class="i"><use href="#i-power"/></svg>Herunterfahren</button></div></div>
+ </div>
+</section>
+
+<section id="clu" class="sec"><h2>Verbund</h2><p class="lead">Zwei NAS mit diesem System zusammenschalten: Downloads verteilen, Daten spiegeln, später Speicher und RAID über beide Geräte.</p>
+ <div class="grid">
+  <div class="card c12"><svg class="topo" viewBox="0 0 640 170" id="topo"></svg></div>
+  <div class="card c6"><h3>Kopplung</h3><div id="cpair"></div></div>
+  <div class="card c6"><h3>Partner</h3><div id="cpeer"><span class="k">Kein Partner gekoppelt.</span></div></div>
+  <div class="card c12"><h3>Betriebsarten</h3><div class="modes">
+   <div class="mode"><b>Download-Verbund</b><span class="k">Downloads abwechselnd auf beide Geräte verteilen. Jedes Gerät nutzt seine eigene Leitung: doppelter Gesamtdurchsatz.</span></div>
+   <div class="mode"><b>Spiegel</b><span class="k">Ordner der Datenplatte zum Partner kopieren, auf Wunsch jede Nacht. Ziel dort: /mnt/data/mirror/&lt;name&gt;.</span>
+    <div class="f"><label>Täglich um</label><input id="c_MIRROR_TIME" placeholder="03:00"><label>Ordner</label><input id="c_MIRROR_DIRS" placeholder=". = alles"></div>
+    <div class="row"><button class="p" onclick="saveCfg(['MIRROR_TIME','MIRROR_DIRS'])">Speichern</button><button onclick="post('mirror_now')">Jetzt spiegeln</button></div><span class="k" id="mlast"></span></div>
+   <div class="mode" style="opacity:.6"><b>Speicher-Verbund</b><span class="k">Platten beider Geräte als ein Laufwerk (linear) oder gespiegelt über das Netz (RAID1). Braucht NBD im nächsten Kernel.</span><span class="tag">kommt mit nächstem Kernel</span></div>
+   <div class="mode" style="opacity:.6"><b>VPN-Paar</b><span class="k">Zwei WireGuard-Endpunkte. Fällt einer aus, übernimmt der andere, Clients verteilen sich auf beide Leitungen.</span><span class="tag">braucht wireguard-tools</span></div>
+  </div></div>
+  <div class="card c12"><h3>Browser-Anbindung (aria2)</h3>
+   <p class="k" style="margin-top:0">Browser-Erweiterung „Aria2 Explorer“ (Chrome/Edge) oder „Aria2 Download Manager Integration“ (Firefox) installieren und dort eintragen. Downloads aus dem Browser lädt dann das NAS, bei Verbund verteilt auf beide Geräte.</p>
+   <div class="f"><label>RPC-Adresse</label><div class="key" id="arpc"></div><label>Geheimnis (Secret)</label><div class="row"><div class="key sp1" id="asec">–</div><button onclick="ariaNew()">Neu erzeugen</button></div></div>
+   <p class="hint">Cookies und Anmeldungen des Browsers werden nicht übernommen: Downloads hinter einem Login lädt weiter der PC.</p></div>
+  <div class="card c12"><h3>Downloads</h3>
+   <div class="row"><input id="dlu" class="sp1" placeholder="https://... Datei-Adresse" onkeydown="if(event.key=='Enter')dlAdd()"><label class="row k"><span class="sw"><input type="checkbox" id="dls" checked><span></span></span>auf beide verteilen</label><button class="p" onclick="dlAdd()">Laden</button></div>
+   <div style="overflow-x:auto" class="mt"><table><thead><tr><th>Datei</th><th>Gerät</th><th>Größe</th><th>Status</th></tr></thead><tbody id="dlt"></tbody></table></div></div>
+ </div>
+</section>
+
+<section id="term" class="sec"><h2>Terminal</h2><p class="lead">Einzelbefehle, 60 s Zeitlimit. Für interaktive Programme SSH oder Telnet.</p>
+ <div class="term"><pre id="tout"></pre><div class="in"><span id="tcwd">/</span>#<input id="ti" spellcheck="false" autocomplete="off"></div></div>
+</section>
+
+<section id="log" class="sec"><h2>Protokoll</h2><p class="lead">Kernel-Meldungen (dmesg).</p>
+ <div class="row" style="margin-bottom:10px"><input id="lf" class="sp1" placeholder="Filtern" oninput="logShow()"><label class="row k"><span class="sw"><input type="checkbox" id="lauto"><span></span></span>automatisch</label><button onclick="loadLog()">Aktualisieren</button></div>
+ <pre id="lout"></pre>
+</section>
+</main>
+<div id="toasts"></div>
+<div id="pal" onclick="if(event.target==this)palClose()"><div><input id="pi" placeholder="Seite oder Aktion ..." autocomplete="off"><div id="pl"></div></div></div>
+<dialog id="dlg"><p id="dq" style="margin-top:0"></p><input id="dv" style="display:none"><div class="row mt" style="justify-content:flex-end"><button onclick="dlg.close()">Abbrechen</button><button class="p" id="dok">OK</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id),val=id=>$(id).value,esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
+const TABS=[['dash','Übersicht'],['disk','Speicher'],['net','Netzwerk'],['pkg','Dienste'],['hw','Hardware'],['sys','System'],['clu','Verbund'],['term','Terminal'],['log','Protokoll']];
+const REC=[['ksmbd-tools','Windows-Freigaben (SMB)'],['minidlna','Medienserver für TV (DLNA)'],['wireguard-tools','VPN von unterwegs'],['rsync','Backups zu einem Server'],['htop','Prozesse ansehen'],['transmission-daemon','BitTorrent']];
+let S=null,C={},cwd='/',hist=[],hi=0,LOG='',last=null;const H={rx:[],tx:[],cpu:[]},N=60;
+/* --- Basis --- */
+function toast(m,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=m;$('toasts').append(t);setTimeout(()=>t.remove(),5500)}
+async function api(a,body,raw){const r=await fetch('/cgi-bin/api?a='+a,body===undefined?{}:{method:'POST',body:raw?body:new URLSearchParams(body)});const j=await r.json();if(j&&j.auth)location.replace('/login.html');return j}
+async function logout(){await api('logout');location.replace('/login.html')}
+async function post(a,b){try{const j=await api(a,b||{});toast(j.msg||(j.ok?'OK':'Fehler'),!j.ok);refresh();return j}catch(e){toast('Keine Verbindung',1)}}
+function ask(q,fn,need){$('dq').textContent=q;const v=$('dv');v.value='';v.style.display=need?'block':'none';v.placeholder=need||'';
+ $('dok').onclick=()=>{if(need&&v.value!==need)return toast('Eingabe stimmt nicht',1);dlg.close();fn()};dlg.showModal();(need?v:$('dok')).focus()}
+const fmtB=b=>{b=+b||0;const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i&&b<100?1:0)+' '+u[i]};
+const fmtUp=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d} T ${h} h`:h?`${h} h ${m} min`:`${m} min`};
+function theme(){const r=document.documentElement,c=r.dataset.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),n=c=='dark'?'light':'dark';r.dataset.t=n;localStorage.t=n;draw()}
+if(localStorage.t)document.documentElement.dataset.t=localStorage.t;
+/* --- Diagramme --- */
+function ring(id,p,txt,col){const C=2*Math.PI*28;p=Math.max(0,Math.min(1,p||0));$(id).innerHTML=`<svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="28"/><circle class="fg" cx="32" cy="32" r="28" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-p)}" ${col?`style="stroke:var(--${col})"`:''}/></svg><b>${txt}</b>`}
+function spark(id,series,fmt){const c=$(id);c._s=series;const _c=c,dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);
+ const cs=getComputedStyle(document.documentElement),max=Math.max(1e-9,...series.flatMap(s=>s.d));
+ x.strokeStyle=cs.getPropertyValue('--ln');x.lineWidth=1;for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,h*i/4);x.lineTo(w,h*i/4);x.stroke()}
+ x.fillStyle=cs.getPropertyValue('--mu');x.font='11px system-ui';if(fmt&&series[0].d.length){x.fillText(fmt(max),4,12);x.fillText(fmt(max/2),4,h/2+4)}
+ for(const s of series){const col=cs.getPropertyValue(s.c).trim(),pts=s.d.map((v,i)=>[w*(i+N-s.d.length)/(N-1),h-2-(h-6)*v/max]);if(pts.length<2)continue;
+  const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,col+'55');g.addColorStop(1,col+'00');x.beginPath();x.moveTo(pts[0][0],h);pts.forEach(p=>x.lineTo(...p));x.lineTo(pts.at(-1)[0],h);x.fillStyle=g;x.fill();
+  x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.strokeStyle=col;x.lineWidth=1.8;x.stroke()}}
+function draw(){spark('c-net',[{d:H.rx,c:'--ac'},{d:H.tx,c:'--ac2'}],v=>fmtB(v)+'/s');spark('c-cpu',[{d:H.cpu,c:'--ac'}],v=>(+v).toFixed(2))}
+function hover(id,fmt,names){const c=$(id),tp=c.nextElementSibling;c.onmousemove=e=>{const r=c.getBoundingClientRect(),i=Math.round((e.clientX-r.left)/r.width*(N-1));const S2=c._s||[];
+ const vals=S2.map((s,k)=>{const j=i-(N-s.d.length);return j>=0&&j<s.d.length?names[k]+' '+fmt(s.d[j]):null}).filter(Boolean);if(!vals.length){tp.style.display='none';return}
+ tp.textContent=`vor ${Math.round((N-1-i)*3)} s · `+vals.join(' · ');tp.style.display='block';tp.style.left=Math.min(r.width-tp.offsetWidth,Math.max(0,e.clientX-r.left-tp.offsetWidth/2))+'px'};c.onmouseleave=()=>tp.style.display='none'}
+const push=(a,v)=>{a.push(v);if(a.length>N)a.shift()};
+/* --- Darstellung --- */
+function render(){const s=S,now=Date.now();$('brand').classList.remove('off');$('hn').textContent=s.host;document.title=s.host+' · NSA325';
+ if(last){const dt=(now-last.t)/1000;push(H.rx,Math.max(0,(s.rx-last.rx)/dt));push(H.tx,Math.max(0,(s.tx-last.tx)/dt))}last={t:now,rx:+s.rx,tx:+s.tx};push(H.cpu,+s.load[0]);
+ const mu=(s.mem_total-s.mem_avail)/s.mem_total,tc=s.temp_mc?s.temp_mc/1000:null;
+ $('sub').textContent=`${s.ip4||'keine IP'} · Kernel ${s.kernel}`;
+ ring('r-cpu',s.load[0]/2,Math.round(s.load[0]*100)+'%',s.load[0]>1.5?'er':s.load[0]>.9?'wa':0);$('v-load').textContent=s.load[0];$('v-freq').textContent=(s.cpu_khz?Math.round(s.cpu_khz/1000)+' MHz · ':'')+s.gov;
+ ring('r-mem',mu,Math.round(mu*100)+'%',mu>.9?'er':mu>.75?'wa':0);$('v-mem').innerHTML=Math.round((s.mem_total-s.mem_avail)/1024)+'<small>MB</small>';$('v-mem2').textContent='von '+Math.round(s.mem_total/1024)+' MB';
+ ring('r-tmp',tc?(tc-20)/60:0,tc?Math.round(tc)+'°':'–',tc>70?'er':tc>58?'wa':'ok');$('v-tmp').innerHTML=tc?tc.toFixed(1)+'<small>°C</small>':'–';$('v-fan').textContent=s.fan_rpm?'Lüfter '+s.fan_rpm+' U/min':'Lüfter regelt selbst';
+ ring('r-up',(s.uptime%86400)/86400,ic('power'),'ac2');$('v-up').textContent=fmtUp(s.uptime);$('v-kern').textContent=s.kernel;
+ $('v-rx').innerHTML=fmtB(H.rx.at(-1)||0)+'<small>/s</small>';$('v-tx').innerHTML=fmtB(H.tx.at(-1)||0)+'<small>/s</small>';
+ $('v-ip').textContent=(s.ip4||'keine IPv4')+(s.ip6?' · '+s.ip6:'');$('v-spd').textContent=(s.speed>0?s.speed+' Mbit/s · ':'')+'gesamt ↓'+fmtB(s.rx)+' ↑'+fmtB(s.tx);
+ $('v-load2').textContent=s.load[0];$('v-load3').textContent='5 min '+s.load[1]+' · 15 min '+s.load[2];draw();
+ renderDev();let dd='',pr='';
+ for(const d of s.disks){let used=0,tot=0;d.parts.forEach(p=>{if(p.kb_total){used+=+p.kb_used;tot+=+p.kb_total}});const pc=tot?used/tot:0;
+  dd+=`<div class="disk"><div class="dico ${d.state=='standby'?'':'ok'}">${ic('disk')}</div><div class="sp1"><div class="row"><b>${esc(d.name)}</b><span class="k">${esc(d.model)}</span><span class="sp1"></span><span class="tag">${(d.mb/1048576).toFixed(2)} TB</span><span class="tag ${d.state=='standby'?'':'ok'}">${d.state=='standby'?'schläft':'aktiv'}</span></div>
+  ${tot?`<div class="bar ${pc>.9?'er':pc>.8?'wa':''}"><i style="width:${pc*100}%"></i></div><div class="k" style="margin-top:4px">${fmtB(used*1024)} von ${fmtB(tot*1024)} belegt</div>`:'<div class="k">nicht eingehängt</div>'}</div></div>`;
+  for(const p of d.parts){const pct=p.kb_total?p.kb_used/p.kb_total:null,isData=C.DATA_DEV==p.name,n=esc(p.name);
+   pr+=`<tr><td><b>${n}</b> ${isData?'<span class="tag ok">Datenplatte</span>':''}<div class="k">${esc(p.mount)||'nicht eingehängt'}</div></td><td>${(p.mb/1024).toFixed(1)} GB</td><td>${esc(p.type)||'–'}</td>
+   <td>${pct!=null?`<div class="k">${fmtB(p.kb_used*1024)} / ${fmtB(p.kb_total*1024)}</div><div class="bar ${pct>.9?'er':''}"><i style="width:${pct*100}%"></i></div>`:'–'}</td>
+   <td><select onchange="post('mount',{dev:'${n}',mode:this.value})">${[['ro','nur lesen'],['rw','lesen + schreiben'],['off','aus']].map(([m,t])=>`<option value="${m}" ${p.cfgmode==m?'selected':''}>${t}</option>`).join('')}</select></td>
+   <td><div class="row" style="flex-wrap:nowrap"><button onclick="post('data_dev',{dev:'${n}'})" ${isData?'disabled':''}>Datenplatte</button><button class="d" onclick="mkfs('${n}')">Formatieren</button></div></td></tr>`}}
+ $('dd').innerHTML=dd||'<span class="k">Keine Platten gefunden</span>';$('parts').innerHTML=pr;
+ const slot2=s.bootcmd=='run bootcmd_test';$('sl1').classList.toggle('act',!slot2);$('sl2').classList.toggle('act',slot2);
+ $('bootinfo').innerHTML=`<span class="tag ${slot2?'ok':'wa'}">Nächster Start: Slot ${slot2?2:1}</span>`;
+ $('dsys').innerHTML=`<div class="row"><span class="k sp1">Nächster Start</span><span class="tag ${slot2?'ok':'wa'}">Slot ${slot2?2:1}</span></div>
+  <div class="row mt"><span class="k sp1">Einstellungen</span><span class="tag ${s.cfg_persistent?'ok':'wa'}">${s.cfg_persistent?'dauerhaft (NAND)':'nur RAM'}</span></div>
+  <div class="row mt"><span class="k sp1">Paketverwaltung</span><span class="tag ${s.opt?'ok':''}">${s.opt?'eingerichtet':'nicht eingerichtet'}</span></div>
+  <div class="row mt"><span class="k sp1">Dienste</span><span class="tag">${s.services.filter(x=>x.running).length} / ${s.services.length} aktiv</span></div>`;
+ $('cfgstate').innerHTML=s.cfg_persistent?'<span class="tag ok">Einstellungen liegen dauerhaft im NAND (rootfs2)</span>'
+  :`<span class="tag wa">Einstellungen nur im RAM</span><p class="hint">Löscht die NAND-Partition rootfs2 und legt dort ein Dateisystem für Einstellungen an.</p><button class="p mt" onclick="ask('NAND-Partition rootfs2 löschen und als Einstellungsspeicher einrichten?',()=>post('cfg_format',{confirm:'yes'}))">Einrichten</button>`;
+ const tr=window.TRIG||[];$('leds').innerHTML=s.leds.map(l=>{const n=esc(l.name);return `<tr><td>${n}</td><td><span class="tag ${+l.on?'ok':''}">${+l.on?'an':'aus'}</span></td><td style="width:50%"><select onchange="post('led',{name:'${n}',trigger:this.value})">${(tr.length?tr:[l.trigger]).map(t=>`<option ${t==l.trigger?'selected':''}>${esc(t)}</option>`).join('')}</select></td></tr>`}).join('');
+ $('svcs').innerHTML=s.services.length?'<table>'+s.services.map(x=>{const n=esc(x.name);return `<tr><td><b>${n.replace(/^S\d+/,'')}</b><div class="k">${n}</div></td><td><span class="tag ${x.running?'ok':''}">${x.running?'läuft':'gestoppt'}</span></td><td><div class="row" style="justify-content:flex-end">
+  <button onclick="post('svc',{name:'${n}',op:'start'})">${ic('play')}</button><button onclick="post('svc',{name:'${n}',op:'stop'})">${ic('stop')}</button><button onclick="post('svc',{name:'${n}',op:'restart'})">${ic('redo')}</button></div></td></tr>`}).join('')+'</table>'
+  :'<span class="k">Noch keine Dienste installiert. Unten ein Paket wählen.</span>';
+ $('rec').innerHTML=REC.map(([n,d])=>`<div class="pk"><b>${n}</b><span class="k">${d}</span><div class="row"><button ${s.opt?'':'disabled'} onclick="pkgOp('${n}','install')">Installieren</button></div></div>`).join('');
+ $('pkgsetup').innerHTML=s.opt?'':'<button class="p" onclick="pkgSetup()">Paketverwaltung einrichten</button><span class="k">Lädt Entware auf die Datenplatte. Die muss auf „lesen + schreiben“ stehen.</span>';
+}
+/* --- Geraeteansicht + Zustand --- */
+function ledCls(n){const l=(S.leds||[]).find(x=>x.name.endsWith(n));if(!l)return '';const on=+l.on>0||!['none',''].includes(l.trigger),c=n.includes('red')?'r':n.includes('orange')?'o':'g';
+ return on?c+(['timer','heartbeat','disk-activity','ata1','ata2','usbport'].includes(l.trigger)?' blink':''):''}
+function renderDev(){const bays=['sda','sdb'].map(n=>S.disks.find(d=>d.name==n)),L=(cx,cy,n,t)=>`<circle class="led ${ledCls(n)}" cx="${cx}" cy="${cy}" r="3.5"/><text x="${cx}" y="${cy+13}" text-anchor="middle">${t}</text>`;
+ $('devsvg').innerHTML=`<rect class="body" x="2" y="2" width="226" height="116" rx="12"/>`+bays.map((d,i)=>`<rect class="bay ${d?'on':''}" x="${14+i*72}" y="14" width="64" height="92" rx="6"/>
+  ${[0,1,2,3,4,5,6].map(k=>`<rect class="slot" x="${22+i*72}" y="${24+k*10}" width="48" height="3" rx="1.5"/>`).join('')}<text x="${46+i*72}" y="100" text-anchor="middle">${d?(d.mb/1048576).toFixed(1)+' TB':'leer'}</text>`).join('')
+  +L(176,24,'green:sys','SYS')+L(206,24,'green:hdd1','HDD1')+L(176,58,'green:hdd2','HDD2')+L(206,58,'green:usb','USB')+L(176,92,'green:copy','COPY')
+  +`<circle cx="206" cy="92" r="7" fill="none" stroke="var(--mu)" stroke-width="1.5"/><path d="M206 87v5" stroke="var(--mu)" stroke-width="1.5"/>`;
+ const issues=[],tc=S.temp_mc?S.temp_mc/1000:0,mu=(S.mem_total-S.mem_avail)/S.mem_total;
+ if(S.load[0]>1.5)issues.push(['Hohe Last','wa']);if(mu>.9)issues.push(['Speicher fast voll','er']);if(tc>70)issues.push(['Heiß','er']);if(!S.cfg_persistent)issues.push(['Einstellungen nur im RAM','wa']);
+ S.disks.forEach(d=>d.parts.forEach(p=>{if(p.kb_total&&p.kb_used/p.kb_total>.9)issues.push([p.name+' fast voll','er'])}));
+ const bad=issues.some(i=>i[1]=='er');$('score').textContent=bad?'Achtung':issues.length?'Gut':'Alles in Ordnung';$('score').style.color=`var(--${bad?'er':issues.length?'wa':'ok'})`;
+ $('scoretxt').textContent=`${S.host} läuft seit ${fmtUp(S.uptime)} · ${S.disks.length} Platte(n) · ${S.services.filter(x=>x.running).length} Dienst(e) aktiv`;
+ $('chips').innerHTML=(issues.length?issues:[['Keine Warnungen','ok']]).map(([t,c])=>`<span class="tag ${c}">${esc(t)}</span>`).join('')+`<span class="tag">${S.speed>0?S.speed+' Mbit/s':'kein Link'}</span><span class="tag">Slot ${S.bootcmd=='run bootcmd_test'?2:1}</span>`}
+/* --- Verbund --- */
+let CL=null,PL=null,EV=4;
+async function cluster(){try{CL=await api('cluster')}catch(e){return}const p=CL.peer,now=Date.now();
+ let prx=0,ptx=0;if(p&&PL){const dt=(now-PL.t)/1000;prx=Math.max(0,(p.rx-PL.rx)/dt);ptx=Math.max(0,(p.tx-PL.tx)/dt)}PL=p?{t:now,rx:+p.rx,tx:+p.tx}:null;
+ const N1=(x,name,l1,l2,on)=>`<rect class="nd ${on?'on':''}" x="${x}" y="30" width="190" height="110" rx="14"/><rect x="${x+16}" y="48" width="26" height="74" rx="4" fill="var(--bg)" stroke="var(--ln)"/><rect x="${x+46}" y="48" width="26" height="74" rx="4" fill="var(--bg)" stroke="var(--ln)"/>
+  <circle cx="${x+172}" cy="48" r="4" fill="${on?'#2ee08a':'var(--ln)'}"/><text x="${x+84}" y="70">${esc(name)}</text><text class="sub" x="${x+84}" y="90">${esc(l1)}</text><text class="sub" x="${x+84}" y="108">${esc(l2)}</text>`;
+ const me=S?S.host:'dieses NAS',lr=H.rx.at(-1)||0,lt=H.tx.at(-1)||0;
+ $('topo').innerHTML=`<defs><linearGradient id="lg"><stop offset="0" stop-color="var(--ac)"/><stop offset="1" stop-color="var(--ac2)"/></linearGradient></defs>
+  ${N1(20,me,S?S.ip4||'':'','↓'+fmtB(lr)+'/s ↑'+fmtB(lt)+'/s',1)}<line class="ln ${p?'on':''}" x1="210" y1="85" x2="430" y2="85"/>
+  <text class="sub" x="320" y="72" text-anchor="middle">${p?'gekoppelt':CL.key?'wartet auf Partner':'nicht gekoppelt'}</text><text class="sub" x="320" y="108" text-anchor="middle">${p?'zusammen ↓'+fmtB(lr+prx)+'/s':''}</text>
+  ${p?N1(430,p.host,CL.peer_host,'↓'+fmtB(prx)+'/s ↑'+fmtB(ptx)+'/s',1):N1(430,'Partner','–','',0)}`;
+ $('cpair').innerHTML=p?`<div class="row"><span class="tag ok">Gekoppelt mit ${esc(p.host)} (${esc(CL.peer_host)})</span><span class="sp1"></span><button class="d" onclick="ask('Verbund auflösen?',()=>post('cluster_leave').then(cluster))">Auflösen</button></div>`
+  :`<p class="k" style="margin-top:0">Auf Gerät A einen Schlüssel erzeugen, auf Gerät B Adresse von A und Schlüssel eintragen.</p>
+   <div class="row"><button onclick="cluNew()">Schlüssel erzeugen (Gerät A)</button></div><div id="ckey" class="mt"></div>
+   <div class="f mt"><label>Adresse von Gerät A</label><input id="cip" placeholder="192.168.178.96"><label>Schlüssel</label><input id="ck"></div>
+   <div class="row mt"><button class="p" onclick="post('cluster_join',{ip:val('cip'),key:val('ck').trim()}).then(cluster)">Koppeln (Gerät B)</button></div>`;
+ $('cpeer').innerHTML=p?`<div class="row"><span class="k sp1">Laufzeit</span><span class="tag">${fmtUp(p.uptime)}</span></div><div class="row mt"><span class="k sp1">Last</span><span class="tag">${esc(p.load)}</span></div>
+  <div class="row mt"><span class="k sp1">Netz</span><span class="tag">${p.speed>0?p.speed+' Mbit/s':'–'}</span></div>${p.kb_total?`<div class="k mt">Datenplatte ${fmtB(p.kb_used*1024)} von ${fmtB(p.kb_total*1024)}</div><div class="bar"><i style="width:${p.kb_used/p.kb_total*100}%"></i></div>`:''}`
+  :CL.peer_host?`<span class="tag er">${esc(CL.peer_host)} antwortet nicht</span>`:'<span class="k">Kein Partner gekoppelt.</span>';
+ $('mlast').textContent=CL.mirror_last?'Zuletzt: '+CL.mirror_last:'';
+ const rows=[...CL.downloads.map(d=>[d,me]),...(p?p.downloads.map(d=>[d,p.host]):[])];
+ $('dlt').innerHTML=rows.length?rows.map(([d,h])=>`<tr><td><b>${esc(d.name)}</b><div class="k" style="word-break:break-all">${esc(d.url)}</div></td><td>${esc(h)}</td><td>${fmtB(d.size)}</td><td><span class="tag ${d.state=='ok'?'ok':d.state=='fehler'?'er':'wa'}">${d.state=='ok'?'fertig':d.state=='fehler'?'Fehler':'lädt'}</span></td></tr>`).join(''):'<tr><td class="k">Noch keine Downloads.</td></tr>'}
+async function ariaInfo(){$('arpc').textContent=location.protocol+'//'+location.host+'/cgi-bin/jsonrpc';try{const j=await api('aria_info');$('asec').textContent=j.secret||'noch keins'}catch(e){}}
+async function ariaNew(){const j=await api('aria_secret',{});if(j.ok)$('asec').textContent=j.secret}
+async function cluNew(){const j=await api('cluster_new',{});if(j.ok){$('ckey').innerHTML=`<div class="k">Diesen Schlüssel auf Gerät B eintragen:</div><div class="key">${esc(j.key)}</div>`;cluster()}}
+async function dlAdd(){if(!val('dlu'))return;await post('dl_add',{url:val('dlu'),split:$('dls').checked?1:0});$('dlu').value='';cluster()}
+async function events(){try{const j=await api('log'),L=(j.out||'').split('\n').filter(l=>/nsa325:|ata\d|sd[a-z]|eth0|usb \d/.test(l)).slice(-8).reverse();
+ $('evts').innerHTML=L.length?L.map(l=>{const m=l.match(/^\[\s*([\d.]+)\]\s*(.*)$/)||[0,'',l],s=+m[1],txt=m[2].replace(/^nsa325:\s*/,''),c=/fehl|error|fail|alarm|nicht/i.test(txt)?'er':/warn|abgeschaltet/i.test(txt)?'wa':'';
+  return `<div class="ev"><span class="d ${c}"></span><time>${fmtUp(s)}</time><span>${esc(txt)}</span></div>`}).join(''):'Keine Ereignisse.'}catch(e){}}
+addEventListener('keydown',e=>{if(e.altKey&&/^[1-9]$/.test(e.key)&&TABS[e.key-1]){e.preventDefault();go(TABS[e.key-1][0])}});
+/* --- Aktionen --- */
+function fillCfg(){for(const k in C){const e=$('c_'+k);if(!e||document.activeElement===e)continue;e.type=='checkbox'?e.checked=C[k]=='1':e.value=C[k]}netMode()}
+function netMode(){document.querySelectorAll('.st').forEach(e=>e.style.display=val('c_NET_MODE')=='static'?'':'none')}
+async function health(){try{const h=await api('health');$('h-temp').textContent=h.temp?h.temp+' °C':'kein Sensor';$('h-smart').textContent=h.smart||(h.smartctl?'noch nicht geprüft':'smartctl fehlt');$('h-ups').textContent=h.ups||(h.upsc?'nicht eingerichtet':'nut fehlt');
+ const miss=[['smartctl','smartmontools'],['upsc','nut'],['ethtool','ethtool']].filter(([k])=>!h[k]).map(x=>x[1]);$('h-tools').textContent=miss.length?'Fehlende Pakete (Dienste): '+miss.join(', '):''}catch(e){}}
+function restore(f){if(f)ask('Einstellungen aus '+f.name+' wiederherstellen?',async()=>{const j=await api('restore',f,1);toast(j.msg,!j.ok)})}
+async function refresh(){try{S=await api('status');render();if($('hw').classList.contains('on'))health();if($('dash').classList.contains('on')&&!(++EV%5))events();if($('clu').classList.contains('on')&&!document.activeElement.closest('#cpair'))cluster()}catch(e){$('brand').classList.add('off');$('sub').textContent='Keine Verbindung'}}
+async function saveCfg(keys){const b={};keys.forEach(k=>{const e=$('c_'+k);b[k]=e.type=='checkbox'?(e.checked?'1':'0'):e.value});await post('config_set',b);C=await api('config');fillCfg()}
+function mkfs(d){ask(`Alle Daten auf ${d} werden gelöscht. Zum Bestätigen „${d}“ eintippen.`,async()=>{toast('Formatiere '+d+' ...');await post('mkfs',{dev:d,confirm:d,label:'data'})},d)}
+async function pkgList(inst){$('pout').textContent='Suche ...';const j=await api('pkg_list'+(inst?'':'&q='+encodeURIComponent(val('pq'))));$('pout').textContent=j.out||j.msg||'–'}
+async function pkgOp(n,op){$('pout').textContent='Läuft ...';const j=await api('pkg',{name:n||'x',op});$('pout').textContent=j.out||j.msg;toast(op+' '+(n||''),!j.ok);refresh()}
+async function pkgSetup(){$('pout').textContent='Richte Entware ein, das dauert einige Minuten ...';const j=await api('pkg_setup',{});$('pout').textContent=j.msg;refresh()}
+function showImg(j){if(!j.ok){$('upres').innerHTML='<span class="tag er">'+esc(j.msg)+'</span>';return}
+ $('upres').innerHTML=`<div class="slot"><div class="row"><b>${esc(j.name)}</b><span class="tag">${fmtB(j.size)}</span></div><div class="k" style="word-break:break-all;margin-top:4px">SHA-256 ${esc(j.sha256)}</div>
+ <div class="row mt"><button class="p" onclick="flash('${esc(j.sha256)}')">In Slot 2 schreiben</button></div></div>`}
+async function upFile(f){if(!f)return;$('upres').textContent='Lade hoch ...';showImg(await api('upload',f,1))}
+async function fromUrl(){$('upres').textContent='Lade ...';showImg(await api('update_url',{url:val('upu')}))}
+function flash(h){ask('Neuen Kernel jetzt in Slot 2 schreiben? Er wird beim nächsten Start getestet.',async()=>{$('upres').textContent='Schreibe und prüfe ...';const j=await api('flash',{sha256:h});$('upres').innerHTML='<span class="tag '+(j.ok?'ok':'er')+'">'+esc(j.msg)+'</span>';refresh()})}
+async function loadLog(){const j=await api('log');LOG=j.out||'';logShow()}
+function logShow(){const q=val('lf').toLowerCase(),o=$('lout'),b=o.scrollTop+o.clientHeight>=o.scrollHeight-20;o.textContent=q?LOG.split('\n').filter(l=>l.toLowerCase().includes(q)).join('\n'):LOG;if(b)o.scrollTop=1e9}
+/* --- Navigation --- */
+$('tabs').innerHTML=TABS.map(([id,t])=>`<a data-s="${id}">${ic(id=='hw'?'chip':id)}<span>${t}</span></a>`).join('');
+function go(id){if(!$(id))id='dash';document.querySelectorAll('.tabs a,.sec').forEach(x=>x.classList.toggle('on',x.id==id||x.dataset.s==id));if(location.hash!='#'+id)history.replaceState(0,'','#'+id);
+ if(id=='log')loadLog();if(id=='clu'){cluster();ariaInfo()}if(id=='term')$('ti').focus();if(id=='dash')requestAnimationFrame(draw)}
+document.querySelectorAll('.tabs a').forEach(a=>a.onclick=()=>go(a.dataset.s));
+/* --- Befehlspalette --- */
+const ACTS=()=>[...TABS.map(([id,t])=>[t,'Seite',()=>go(id)]),['Neu starten','Aktion',()=>ask('Neu starten?',()=>post('reboot'))],['Herunterfahren','Aktion',()=>ask('Herunterfahren?',()=>post('poweroff'))],
+ ['Platten schlafen legen','Aktion',()=>post('spindown_now')],['Hell/Dunkel umschalten','Aktion',theme],['Nächster Start: Slot 1','Aktion',()=>post('boot',{mode:'stock'})],['Nächster Start: Slot 2','Aktion',()=>post('boot',{mode:'own'})]];
+let PA=[],PI=0;
+function palOpen(){$('pal').classList.add('on');$('pi').value='';palF();$('pi').focus()}function palClose(){$('pal').classList.remove('on')}
+function palF(){const q=val('pi').toLowerCase();PA=ACTS().filter(a=>a[0].toLowerCase().includes(q));PI=0;palR()}
+function palR(){$('pl').innerHTML=PA.map((a,i)=>`<div class="${i==PI?'on':''}" onclick="palRun(${i})"><span class="sp1">${esc(a[0])}</span><span class="k">${a[1]}</span></div>`).join('')||'<div class="k">Nichts gefunden</div>'}
+function palRun(i){const a=PA[i];palClose();a&&a[2]()}
+$('pi').oninput=palF;$('pi').onkeydown=e=>{if(e.key=='ArrowDown'){PI=Math.min(PA.length-1,PI+1);palR();e.preventDefault()}if(e.key=='ArrowUp'){PI=Math.max(0,PI-1);palR();e.preventDefault()}if(e.key=='Enter')palRun(PI);if(e.key=='Escape')palClose()};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key=='k'){e.preventDefault();palOpen()}});
+/* --- Terminal, Upload --- */
+$('ti').addEventListener('keydown',async e=>{
+ if(e.key=='ArrowUp'&&hi>0){$('ti').value=hist[--hi];e.preventDefault()}if(e.key=='ArrowDown'&&hi<hist.length){$('ti').value=hist[++hi]||'';e.preventDefault()}
+ if(e.key!='Enter')return;const c=$('ti').value;if(!c)return;hist.push(c);hi=hist.length;$('ti').value='';const o=$('tout');
+ if(c=='clear'){o.textContent='';return}o.textContent+=`${cwd} # ${c}\n`;const j=await api('exec',{cmd:c,cwd});o.textContent+=(j.out||j.msg||'')+'\n';cwd=j.cwd||cwd;$('tcwd').textContent=cwd;o.scrollTop=1e9});
+const dr=$('drop');$('upf').onchange=e=>upFile(e.target.files[0]);dr.ondragover=e=>{e.preventDefault();dr.classList.add('hv')};dr.ondragleave=()=>dr.classList.remove('hv');
+dr.ondrop=e=>{e.preventDefault();dr.classList.remove('hv');upFile(e.dataTransfer.files[0])};
+addEventListener('resize',draw);hover('c-net',v=>fmtB(v)+'/s',['↓','↑']);hover('c-cpu',v=>(+v).toFixed(2),['Last']);
+(async()=>{go(location.hash.slice(1));try{C=await api('config');fillCfg();window.TRIG=(await api('led_triggers')).split(/\s+/).filter(Boolean)}catch(e){}
+ refresh();setInterval(()=>{if(!document.hidden)refresh()},3000);setInterval(()=>{if($('lauto').checked&&$('log').classList.contains('on'))loadLog()},3000)})();
+</script></body></html>

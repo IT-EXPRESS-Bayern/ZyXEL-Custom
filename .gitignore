@@ -1,0 +1,13 @@
+# Binaries aus dem Build (GPL: werden aus Quellen gebaut, nicht eingecheckt)
+rootfs/bin/busybox
+rootfs/bin/dropbearmulti
+rootfs/bin/fw_printenv
+out/
+work/
+*.img
+uImage*
+# Niemals: NAND-Dumps, Schluessel, Zugangsdaten
+backup/
+*.bin
+*.pem
+*.key

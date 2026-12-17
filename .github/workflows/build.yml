@@ -1,0 +1,41 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-arm-linux-gnueabi make bc bison flex libssl-dev cpio u-boot-tools wget bzip2 xz-utils file
+
+      - uses: actions/cache@v4
+        with:
+          path: work/*.tar.*
+          key: sources-${{ hashFiles('build.sh') }}
+
+      - name: Build
+        run: BUILD=${{ github.run_number }} sh build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zy-de-os-${{ github.run_number }}
+          path: out/
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" out/uImage out/SHA256SUMS out/kernel.config --title "${{ github.ref_name }}" --generate-notes
