@@ -22,7 +22,8 @@ fetch https://busybox.net/downloads/busybox-$BB_VER.tar.bz2 bb.tar.bz2
 ( cd busybox-$BB_VER
   make -s defconfig
   sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/; s/^CONFIG_TC=y/# CONFIG_TC is not set/; s/^CONFIG_SHA1_HWACCEL=y/# CONFIG_SHA1_HWACCEL is not set/; s/^CONFIG_SHA256_HWACCEL=y/# CONFIG_SHA256_HWACCEL is not set/' .config
-  printf '# CONFIG_SHA1_HWACCEL is not set\n# CONFIG_SHA256_HWACCEL is not set\nCONFIG_FLASH_ERASEALL=y\nCONFIG_FLASHCP=y\n' >> .config
+  printf '# CONFIG_SHA1_HWACCEL is not set\n# CONFIG_SHA256_HWACCEL is not set\n' >> .config
+  sed -i 's/^# CONFIG_FLASH_ERASEALL is not set/CONFIG_FLASH_ERASEALL=y/; s/^# CONFIG_FLASHCP is not set/CONFIG_FLASHCP=y/' .config
   make -s oldconfig </dev/null >/dev/null
   make -s -j"$J" CROSS_COMPILE=$CROSS
   # Werkzeuge, ohne die Update, Einstellungs- und Paketspeicher nicht funktionieren
