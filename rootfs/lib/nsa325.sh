@@ -128,7 +128,8 @@ notify() { # betreff text
 }
 
 # --- Temperatur: SoC-Sensor (kirkwood-thermal) oder hwmon; Warnung = rote LED blinkt + Mail, Grenze = herunterfahren ---
-temp_now() { for s in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp1_input; do [ -r "$s" ] && { echo $(( $(cat $s) / 1000 )); return; }; done; }
+temp_now() { for s in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp1_input; do [ -r "$s" ] && { echo $(( $(cat $s) / 1000 )); return; }; done
+  v=$(i2cget -y 0 0x0a 0x07 2>/dev/null) && echo $((v)); }  # Gehaeuse-Controller (I2C 0x0a, Register 7 = Grad C)
 temp_guard() { warned=; while :; do cfg_load; t=$(temp_now); [ -n "$t" ] || { sleep 300; continue; }
   if [ "$t" -ge "${TEMP_OFF:-85}" ]; then notify "Uebertemperatur ${t} C, fahre herunter" ""; sleep 5; poweroff
   elif [ "$t" -ge "${TEMP_WARN:-70}" ]; then led nsa325:red:hdd1 timer; [ -n "$warned" ] || notify "Temperatur ${t} C" "Warnschwelle ${TEMP_WARN} C"; warned=1
