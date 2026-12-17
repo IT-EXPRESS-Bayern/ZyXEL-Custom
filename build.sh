@@ -22,6 +22,7 @@ fetch https://busybox.net/downloads/busybox-$BB_VER.tar.bz2 bb.tar.bz2
 ( cd busybox-$BB_VER
   make -s defconfig
   sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/; s/^CONFIG_TC=y/# CONFIG_TC is not set/; s/^CONFIG_SHA1_HWACCEL=y/# CONFIG_SHA1_HWACCEL is not set/; s/^CONFIG_SHA256_HWACCEL=y/# CONFIG_SHA256_HWACCEL is not set/' .config
+  printf '# CONFIG_SHA1_HWACCEL is not set\n# CONFIG_SHA256_HWACCEL is not set\n' >> .config
   make -s oldconfig </dev/null >/dev/null
   make -s -j"$J" CROSS_COMPILE=$CROSS )
 
@@ -29,6 +30,8 @@ fetch https://busybox.net/downloads/busybox-$BB_VER.tar.bz2 bb.tar.bz2
 fetch https://matt.ucc.asn.au/dropbear/releases/dropbear-$DB_VER.tar.bz2 db.tar.bz2
 [ -d dropbear-$DB_VER ] || tar xjf db.tar.bz2
 ( cd dropbear-$DB_VER
+  # nur Schluessel-Anmeldung (die Weboberflaeche erlaubt keine SSH-Passwoerter)
+  printf '#define DROPBEAR_SVR_PASSWORD_AUTH 0\n#define DROPBEAR_CLI_PASSWORD_AUTH 0\n' > localoptions.h
   [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-zlib --enable-static --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx
   make -s -j"$J" PROGRAMS="dropbear dbclient dropbearkey scp" MULTI=1 STATIC=1 )
 
