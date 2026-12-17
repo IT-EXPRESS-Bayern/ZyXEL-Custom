@@ -14,7 +14,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout kann keine SHA-256-Repos, daher das Quell-Archiv holen
+      - name: Quellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/${{ github.repository }}/tarball/${{ github.sha }}" | tar xz --strip-components=1
 
       - name: Toolchain
         run: |
