@@ -40,7 +40,7 @@ fetch https://github.com/u-boot/u-boot/archive/refs/tags/v$UB_VER.tar.gz ub.tar.
 [ -d u-boot-$UB_VER ] || tar xzf ub.tar.gz
 ( cd u-boot-$UB_VER
   make -s tools-only_defconfig
-  make -s -j"$J" CROSS_COMPILE=$CROSS envtools LDFLAGS=-static )
+  make -s -j"$J" CROSS_COMPILE=$CROSS envtools HOSTLDFLAGS=-static )
 
 # --- Root-Dateisystem ---
 rm -rf "$R"; cp -a "$TOP/rootfs" "$R"
