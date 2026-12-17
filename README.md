@@ -21,6 +21,7 @@ Leerlauf rund 20 MB RAM und hat eine Last von etwa 0,02.
 - [Funktionen](#funktionen)
 - [Hardware](#hardware)
 - [Installation](#installation)
+- [Erste Schritte](#erste-schritte)
 - [Updates](#updates)
 - [Selbst bauen](#selbst-bauen)
 - [Aufbau](#aufbau)
@@ -34,6 +35,9 @@ Leerlauf rund 20 MB RAM und hat eine Last von etwa 0,02.
 
 | Bereich | Was geht |
 |---|---|
+| **Bedienung** | Einfache Ansicht für den Alltag, Expertenansicht mit allen Einstellungen, Umschalten oben rechts |
+| **Einrichtung** | Assistent beim ersten Aufruf: Name, Passwort, Datenplatte, Netzwerkfreigabe |
+| **Freigabe** | Datenplatte als Netzlaufwerk für Windows, macOS und Linux (Samba, SMB2/3), sichtbar in der Netzwerkumgebung |
 | **Übersicht** | Geräteansicht mit Live-LEDs, Zustandsbewertung, Last/RAM/Netz als Live-Diagramme, Ereignisse |
 | **Speicher** | Partitionen ro/rw/aus, Datenplatte wählen, ext4 formatieren, Spindown |
 | **Netzwerk** | DHCP oder statisch, NTP, Zeitzone, DynDNS (DuckDNS, dynv6, ipv64 …) |
@@ -101,7 +105,8 @@ Was der Installer macht:
 Hängt der Probestart, einfach den Netzstecker ziehen und wieder einstecken: die Original-Firmware startet
 wieder, nichts ist verloren. Läuft bereits Zy-DE-OS, spielt derselbe Befehl nur das Update ein.
 
-Danach: `http://<nas>/`, Zugang **admin / 1234**. Bitte sofort ändern.
+Danach `http://<nas>/` im Browser öffnen und mit **admin / 1234** anmelden. Der Einrichtungsassistent startet
+von selbst, siehe [Erste Schritte](#erste-schritte).
 
 Der Rechner muss für die Übertragung Port 8765 annehmen. Windows fragt beim ersten Mal nach der Firewall-Freigabe.
 
@@ -128,6 +133,23 @@ fw_setenv bootcmd 'run bootcmd_test'; sync; reboot
 flash_eraseall -q /dev/mtd5 && nandwrite -p /dev/mtd5 /tmp/uImage
 ```
 </details>
+
+## Erste Schritte
+
+Beim ersten Aufruf der Weboberfläche führt ein Assistent durch die Einrichtung:
+
+1. **Gerätename:** So erscheint das NAS im Netzwerk.
+2. **Zugang:** Eigenes Passwort statt 1234. Telnet ist danach aus, außer man lässt es bewusst an.
+3. **Speicher:** Einstellungsspeicher im internen Flash anlegen, Datenplatte wählen und beschreibbar machen.
+4. **Netzwerkfreigabe:** Installiert Samba (rund 25 MB, braucht Internet) in den internen Speicher und gibt die
+   Datenplatte frei.
+
+Danach ist die Platte erreichbar unter `\\<nas>\data` (Windows-Explorer) bzw. `smb://<nas>/data` (Finder,
+Linux), Benutzer `admin` mit dem Web-Passwort. Ändert man das Web-Passwort, ändert sich das Freigabe-Passwort mit.
+
+Die Oberfläche startet in der **einfachen Ansicht** mit Übersicht, Speicher, Diensten und System. Oben rechts
+lässt sich auf **Experte** umschalten: dann kommen Netzwerk, Hardware, Verbund, Terminal und Protokoll dazu.
+Der Assistent lässt sich überspringen und jederzeit unter *System* erneut starten.
 
 ## Updates
 
@@ -177,6 +199,8 @@ Die Oberfläche ist eine einzelne HTML-Datei ohne externe Abhängigkeiten. Alle 
 | `status` | Laufzeit, Last, Speicher, Netz, Platten, LEDs, Dienste |
 | `config` / `config_set` | Einstellungen lesen und schreiben |
 | `mount`, `mkfs`, `data_dev` | Speicher |
+| `cfg_format`, `opt_format` | Einstellungs- und Paketspeicher im NAND anlegen |
+| `smb_install` | Samba installieren und Freigabe starten |
 | `upload`, `update_url`, `flash` | Kernel-Update |
 | `backup`, `restore` | Einstellungen sichern |
 | `cluster`, `cluster_join`, `dl_add` | Verbund und Downloads |
@@ -204,8 +228,11 @@ HTTP ist im LAN unverschlüsselt. Für Zugriff von außen WireGuard verwenden, n
 
 ## Bekannte Einschränkungen
 
-- Lüftersteuerung und Einschalten nach Stromausfall laufen über den Gehäuse-Controller, dessen Protokoll noch
-  nicht umgesetzt ist. Der Lüfter regelt sich selbst.
+- Der Installer ist bisher nur an einem Gerät erprobt. Wer ganz sicher gehen will, hat einen seriellen
+  3,3-V-Adapter griffbereit.
+- Der Gehäuse-Controller bestätigt Einstellungen nicht. Verhalten nach Stromausfall und Wake-on-LAN sind
+  deshalb nicht überprüfbar. Den Lüfter regelt er selbst.
+- Die Netzwerkfreigabe erzwingt keine Verschlüsselung. Sie ist fürs Heimnetz gedacht, nicht fürs Internet.
 - Der Spiegel überträgt im LAN unverschlüsselt und jedes Mal vollständig.
 - Downloads hinter einem Login (Cookies) lädt weiter der PC.
 

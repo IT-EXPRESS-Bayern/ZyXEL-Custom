@@ -35,6 +35,8 @@ opt_mount() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
   [ -e /dev/ubi1 ] || ubiattach -m "$n" -d 1 /dev/ubi_ctrl >/dev/null 2>&1 || return 1
   [ -e /dev/ubi1_0 ] && mount -t ubifs ubi1:opt /opt 2>/dev/null; }
 opt_format() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
+  # rootfs1 gehoert zur Original-Firmware, solange Slot 1 sie noch startet
+  dd if=/dev/mtd$(mtdnum kernel_1) bs=64 count=1 2>/dev/null | grep -q Zy-DE-OS || return 2
   umount /opt 2>/dev/null; ubidetach -d 1 /dev/ubi_ctrl 2>/dev/null
   flash_eraseall -q /dev/mtd$n && ubiattach -m "$n" -d 1 /dev/ubi_ctrl && ubimkvol /dev/ubi1 -N opt -m && mount -t ubifs ubi1:opt /opt && cfg_set OPT_STORE nand; }
 
@@ -73,7 +75,7 @@ mount_all() {
     m=$(mount_mode $d); [ "$m" = off ] && continue
     mkdir -p /mnt/$d; mount -t "$t" -o "$m",noatime /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
   done
-  [ -n "$DATA_DEV" ] && grep -q "^/dev/$DATA_DEV " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
+  [ -n "$DATA_DEV" ] && grep -q "^/dev/$DATA_DEV " /proc/mounts && ! grep -q " /mnt/data " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
   if [ "$OPT_STORE" != nand ] && [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
 }
 
@@ -242,3 +244,34 @@ dl_route() { # url [dateiname] -> gibt "partner" oder "lokal" aus
   if [ "${DL_SPLIT:-1}" = 1 ] && [ -n "$PEER_HOST" ] && [ $((n % 2)) = 1 ]; then
     e=$(printf '%s' "$1" | sed 's/%/%25/g; s/&/%26/g; s/+/%2B/g; s/ /%20/g'); case "$(peer_call peer_dl "url=$e")" in *'"ok":true'*) echo partner; return 0;; esac; fi
   dl_start "$1" "$2" && echo lokal; }
+# --- Windows-Freigabe: Samba aus Entware, Freigabe "data" = /mnt/data, Benutzer admin mit dem Web-Passwort ---
+smb_users() { # Entware-glibc liest Konten aus /opt/etc
+  grep -q '^admin:' /opt/etc/passwd || echo 'admin:x:1000:1000:admin:/mnt/data:/opt/bin/false' >> /opt/etc/passwd
+  grep -q '^admin:' /opt/etc/group || echo 'admin:x:1000:' >> /opt/etc/group; touch /opt/etc/samba/smbpasswd; chmod 600 /opt/etc/samba/smbpasswd; }
+smb_apply() { s=/opt/etc/init.d/S91smb; [ -x /opt/sbin/smbd ] || return 0
+  if [ "$SMB" != 1 ]; then killall smbd nmbd wsdd2 2>/dev/null; chmod -x $s /opt/etc/init.d/S*wsdd2 2>/dev/null; return 0; fi
+  smb_users; chmod +x $s /opt/etc/init.d/S*wsdd2 2>/dev/null; mkdir -p /opt/var/lib/samba/private /opt/var/run/samba/ncalrpc /opt/var/cache/samba /opt/var/log/samba
+  cat > /opt/etc/samba/smb.conf <<C
+[global]
+ netbios name = $(echo "$HOSTNAME" | cut -c1-15)
+ server string = Zy-DE-OS
+ workgroup = WORKGROUP
+ interfaces = lo eth0
+ security = user
+ map to guest = never
+ passdb backend = smbpasswd
+ smb passwd file = /opt/etc/samba/smbpasswd
+ server min protocol = SMB2
+ load printers = no
+ disable spoolss = yes
+ log level = 0
+ dos charset = ASCII
+[data]
+ path = /mnt/data
+ valid users = admin
+ force user = root
+ read only = no
+C
+  printf '%s\n%s\n' "$WEB_PASS" "$WEB_PASS" | smbpasswd -a -s admin >/dev/null 2>&1
+  if pidof smbd >/dev/null; then killall -HUP smbd; else smbd -D; nmbd -D; fi
+  command -v wsdd2 >/dev/null && ! pidof wsdd2 >/dev/null && wsdd2 -d -N "$(echo "$HOSTNAME" | cut -c1-15)" 2>/dev/null; }

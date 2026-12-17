@@ -13,7 +13,7 @@ apply_time
 [ "$OPT_STORE" = nand ] && opt_mount && klog "Paketspeicher /opt von NAND (rootfs1)"
 mount_all; apply_spindown
 start_base_services; start_web; klog "Weboberflaeche auf Port $WEB_PORT"
-buttons; start_opt
+buttons; smb_apply; start_opt
 [ -x /mnt/data/nsa325/rc.local ] && { klog "starte rc.local von Platte"; /mnt/data/nsa325/rc.local >/tmp/rc.local.log 2>&1 & }
 # DynDNS: Update-URL des Anbieters (DuckDNS, dynv6, ipv64 ...) regelmaessig aufrufen
 ddns_loop &

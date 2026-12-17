@@ -73,7 +73,7 @@ status)
   fr=$(fan_raw); h2=on; [ "$(rd /sys/class/leds/nsa325:power:hdd2/brightness)" = 0 ] && h2=off
   leds=; for l in /sys/class/leds/*; do [ -e "$l" ] || continue; n=${l##*/}; case $n in *:power:*) continue;; esac; tr=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' $l/trigger); leds="$leds{\"name\":\"$n\",\"trigger\":\"$tr\",\"on\":$(rd $l/brightness)},"; done
   svcs=; for s in /opt/etc/init.d/S*; do [ -x "$s" ] || continue; n=${s##*/}; r=false; "$s" check 2>/dev/null | grep -qi alive && r=true; svcs="$svcs{\"name\":\"$n\",\"running\":$r},"; done
-  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
+  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"smb\":$(pidof smbd >/dev/null && echo true || echo false),\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
 
 config)
   o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do eval v=\$$k; o="$o\"$k\":\"$(js "$v")\","; done
@@ -84,7 +84,7 @@ config_set)
     printf '%s' "$BODY" | tr '&' '\n' | grep -q "^$k=" || continue
     cfg_set "$k" "$(P $k)" || bad="$bad $k"; done
   [ -n "$bad" ] && err "Ungueltige Zeichen in:$bad"
-  cfg_load; apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; ( apply_mtu ) >/dev/null 2>&1 &
+  cfg_load; apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; smb_apply; ( apply_mtu ) >/dev/null 2>&1 &
   msg="Gespeichert"; cfg_persistent || msg="Gespeichert, aber nur im RAM: Einstellungsspeicher unter System einrichten"
   ok "$msg. Netzwerk-, Port- und Passwortaenderungen gelten nach Neustart." ;;
 
@@ -93,14 +93,17 @@ cfg_format)
   cfg_format && ok "Einstellungsspeicher auf NAND eingerichtet" || err "Einrichten fehlgeschlagen" ;;
 
 mount)
-  d=$(P dev); m=$(P mode); case "$d" in sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  dv=$(P dev); m=$(P mode); case "$dv" in sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
   case "$m" in ro|rw|off) ;; *) err "Ungueltiger Modus";; esac
-  n=; for e in $MOUNTS; do [ "${e%%:*}" = "$d" ] || n="$n $e"; done; n="${n# } $d:$m"; cfg_set MOUNTS "${n# }"
-  cfg_load
-  if grep -q "^/dev/$d " /proc/mounts; then
-    if [ "$m" = off ]; then umount /mnt/$d || err "Aushaengen fehlgeschlagen (in Benutzung?)"; else mount -o remount,$m /dev/$d || err "Umschalten fehlgeschlagen"; fi
-  fi
-  mount_all; ok "$d: $m" ;;
+  n=; for e in $MOUNTS; do [ "${e%%:*}" = "$dv" ] || n="$n $e"; done; n="${n# } $dv:$m"; cfg_set MOUNTS "${n# }"
+  cfg_load; busy=
+  # neue Datenplatte: alte Bindung von /mnt/data loesen
+  [ "$dv" = "$DATA_DEV" ] && ! grep -q "^/dev/$dv /mnt/data " /proc/mounts && umount /mnt/data 2>/dev/null
+  # alle Einhaengepunkte (auch /mnt/data) in umgekehrter Reihenfolge loesen, dann neu einhaengen
+  for mp in $(awk -v d=/dev/$dv '$1==d{print $2}' /proc/mounts | sed '1!G;h;$!d'); do umount "$mp" 2>/dev/null || busy=1; done
+  mount_all; [ "$dv" = "$DATA_DEV" ] && smb_apply
+  [ -n "$busy" ] && ok "$dv: $m gespeichert, Partition ist in Benutzung: gilt nach Neustart"
+  ok "$dv: $m" ;;
 
 data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Fehler" ;;
 
@@ -131,7 +134,14 @@ beep) beep_nas 150 2 && ok "Piep" || err "Kein Summer (Kernel ohne pwm-gpio)" ;;
 hdd2) case "$(P state)" in off|on) hdd2_power "$(P state)" && ok "Platte 2: Strom $(P state)" || err "Fehlgeschlagen (Platte noch in Benutzung?)";; *) err "Unbekannt";; esac ;;
 opt_format)
   [ "$(P confirm)" = yes ] || err "Bestaetigung fehlt"
-  opt_format && ok "Paketspeicher auf NAND (rootfs1) eingerichtet und unter /opt eingehaengt" || err "Einrichten fehlgeschlagen" ;;
+  opt_format; case $? in 0) ok "Paketspeicher auf NAND (rootfs1) eingerichtet und unter /opt eingehaengt";; 2) err "Slot 1 enthaelt noch die Original-Firmware, rootfs1 bleibt unangetastet";; *) err "Einrichten fehlgeschlagen";; esac ;;
+
+smb_install)
+  [ -x /opt/bin/opkg ] || err "Paketverwaltung nicht eingerichtet"
+  if [ ! -x /opt/sbin/smbd ]; then f=$(df -k /opt | awk 'NR==2{print $4}'); [ "$f" -gt 24000 ] || err "Zu wenig Platz in /opt: $((f/1024)) MB frei, Samba braucht 24 MB"
+    r=$(opkg update 2>&1; opkg install --force-space samba4-server 2>&1) || err "$(printf '%s' "$r" | tail -3)"; fi
+  command -v wsdd2 >/dev/null || opkg install --force-space wsdd2 >/dev/null 2>&1
+  cfg_set SMB 1; cfg_load; smb_apply; pidof smbd >/dev/null && ok "Windows-Freigabe aktiv" || err "Samba startet nicht" ;;
 
 upload)
   rm -f /tmp/update.img; head -c "${CONTENT_LENGTH:-0}" > /tmp/update.img

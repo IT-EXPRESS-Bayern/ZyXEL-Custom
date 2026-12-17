@@ -65,6 +65,14 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
 .ev{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--ln);font-size:13px}.ev:first-child{border-top:0}.ev time{color:var(--mu);font:12px ui-monospace,Consolas,monospace;min-width:62px}.ev .d{width:8px;height:8px;border-radius:50%;margin-top:6px;flex-shrink:0;background:var(--ac)}.ev .d.er{background:var(--er)}.ev .d.wa{background:var(--wa)}
 .term{display:flex;flex-direction:column;height:66vh}.term pre{flex:1;max-height:none;border-radius:10px 10px 0 0}.term .in{display:flex;background:#0a0c10;border-top:1px solid #222;border-radius:0 0 10px 10px;padding:8px 12px;gap:8px;align-items:center;font:12.5px ui-monospace,Consolas,monospace;color:#7fd8a8}
 .term input{background:none;border:0;color:#e8eaee;font:inherit;padding:0}.term input:focus{outline:0}
+:root[data-m=simple] .x{display:none!important}:root[data-m=simple] #netc{grid-column:span 12}
+.seg{display:flex;border:1px solid var(--ln);border-radius:9px;padding:2px;gap:2px;flex-shrink:0}.seg a{padding:5px 10px;border-radius:7px;font-size:12.5px;color:var(--mu);cursor:pointer;white-space:nowrap}.seg a.on{background:var(--ac);color:#fff}
+#wiz{position:fixed;inset:0;z-index:30;display:none;place-items:center;padding:20px;background:color-mix(in srgb,var(--bg) 75%,transparent);backdrop-filter:blur(10px)}#wiz.on{display:grid}
+#wiz .box{background:var(--sf);border:1px solid var(--ln);border-radius:18px;padding:26px 28px;width:min(580px,100%);max-height:92vh;overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.25)}
+.steps{display:flex;gap:6px;margin-bottom:20px}.steps i{flex:1;height:4px;border-radius:2px;background:var(--sf2)}.steps i.on{background:linear-gradient(90deg,var(--ac),var(--ac2))}
+.ch{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--ln);border-radius:12px;margin-top:8px;cursor:pointer}.ch:has(input:checked){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 7%,transparent)}.ch input{accent-color:var(--ac);width:18px;height:18px;flex-shrink:0}
+.prog>div{display:flex;gap:10px;align-items:center;padding:7px 0}.prog .s{width:18px;height:18px;border-radius:50%;border:2px solid var(--ln);flex-shrink:0}.prog .s.run{border-color:var(--ac);border-top-color:transparent;animation:rot .8s linear infinite}.prog .s.ok{background:var(--ok);border-color:var(--ok)}.prog .s.er{background:var(--er);border-color:var(--er)}@keyframes rot{to{transform:rotate(1turn)}}
+.share{font:600 17px ui-monospace,Consolas,monospace;padding:10px 14px;background:var(--sf2);border-radius:10px;user-select:all;word-break:break-all;margin-top:4px}
 </style></head><body>
 <svg style="display:none"><defs>
 <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
@@ -86,6 +94,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
 <header><div class="hd">
  <div class="brand" id="brand"><span class="dot"></span><span id="hn">NSA325</span></div>
  <nav class="tabs" id="tabs"></nav>
+ <div class="seg" id="seg" title="Ansicht"><a data-m="simple" onclick="setMode('simple')">Einfach</a><a data-m="expert" onclick="setMode('expert')">Experte</a></div>
  <button class="ib" title="Suchen (Strg+K)" onclick="palOpen()"><svg class="i"><use href="#i-search"/></svg></button>
  <button class="ib" title="Hell/Dunkel" onclick="theme()"><svg class="i"><use href="#i-moon"/></svg></button>
  <button class="ib" title="Abmelden" onclick="logout()"><svg class="i"><use href="#i-power"/></svg></button>
@@ -94,18 +103,19 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
 <section id="dash" class="sec">
  <h2>Übersicht</h2><p class="lead" id="sub">Verbinde ...</p>
  <div class="grid">
+  <div class="card c12" id="files"></div>
   <div class="card c12"><div class="hero"><svg class="dev" viewBox="0 0 230 120" id="devsvg"></svg>
    <div class="sp1"><div class="k">Zustand</div><div class="score" id="score">–</div><div class="k" id="scoretxt"></div><div class="chips" id="chips"></div></div></div></div>
   <div class="card c3"><div class="stat"><div class="ring" id="r-cpu"></div><div><div class="k">Last (1 min)</div><div class="v" id="v-load">–</div><div class="k" id="v-freq"></div></div></div></div>
   <div class="card c3"><div class="stat"><div class="ring" id="r-mem"></div><div><div class="k">Arbeitsspeicher</div><div class="v" id="v-mem">–</div><div class="k" id="v-mem2"></div></div></div></div>
   <div class="card c3"><div class="stat"><div class="ring" id="r-tmp"></div><div><div class="k">Temperatur</div><div class="v" id="v-tmp">–</div><div class="k" id="v-fan"></div></div></div></div>
   <div class="card c3"><div class="stat"><div class="ring" id="r-up"></div><div><div class="k">Laufzeit</div><div class="v" id="v-up">–</div><div class="k" id="v-kern"></div></div></div></div>
-  <div class="card c7"><h3>Netzwerk<span class="sp1"></span><span class="legend"><span><i style="background:var(--ac)"></i>Empfang</span><span><i style="background:var(--ac2)"></i>Senden</span></span></h3>
+  <div class="card c7" id="netc"><h3>Netzwerk<span class="sp1"></span><span class="legend"><span><i style="background:var(--ac)"></i>Empfang</span><span><i style="background:var(--ac2)"></i>Senden</span></span></h3>
    <div class="row"><div><div class="k">Empfang</div><div class="v" id="v-rx">–</div></div><div style="margin-left:24px"><div class="k">Senden</div><div class="v" id="v-tx">–</div></div><span class="sp1"></span><div style="text-align:right"><div class="k" id="v-ip"></div><div class="k" id="v-spd"></div></div></div>
    <div class="chart"><canvas class="sp" id="c-net"></canvas><div class="tip"></div></div></div>
-  <div class="card c5"><h3>Prozessor</h3><div class="row"><div><div class="k">Last</div><div class="v" id="v-load2">–</div></div><span class="sp1"></span><div class="k" id="v-load3"></div></div><div class="chart"><canvas class="sp" id="c-cpu"></canvas><div class="tip"></div></div></div>
+  <div class="card x c5"><h3>Prozessor</h3><div class="row"><div><div class="k">Last</div><div class="v" id="v-load2">–</div></div><span class="sp1"></span><div class="k" id="v-load3"></div></div><div class="chart"><canvas class="sp" id="c-cpu"></canvas><div class="tip"></div></div></div>
   <div class="card c8"><h3>Platten</h3><div id="dd"></div></div>
-  <div class="card c8"><h3>Ereignisse<span class="sp1"></span><a class="k" style="cursor:pointer" onclick="go('log')">alle</a></h3><div id="evts" class="k">–</div></div>
+  <div class="card x c8"><h3>Ereignisse<span class="sp1"></span><a class="k" style="cursor:pointer" onclick="go('log')">alle</a></h3><div id="evts" class="k">–</div></div>
   <div class="card c4"><h3>System</h3><div id="dsys"></div>
    <div class="row mt"><button onclick="ask('Neu starten?',()=>post('reboot'))"><svg class="i"><use href="#i-redo"/></svg>Neustart</button><button class="d" onclick="ask('Herunterfahren?',()=>post('poweroff'))"><svg class="i"><use href="#i-power"/></svg>Aus</button></div></div>
  </div>
@@ -117,7 +127,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
    <p class="hint">Nicht eingestellte Partitionen werden nur lesend eingehängt. Die Datenplatte liegt unter /mnt/data, Pakete dort unter /opt.</p></div>
   <div class="card c6"><h3>Energiesparen</h3><div class="f"><label>Platten schlafen nach (Min., 0 = nie)</label><input id="c_SPINDOWN_MIN" type="number" min="0" max="330"></div>
    <div class="row mt"><button class="p" onclick="saveCfg(['SPINDOWN_MIN'])">Speichern</button><button onclick="post('spindown_now')">Jetzt schlafen legen</button></div></div>
-  <div class="card c6"><h3>Einstellungsspeicher</h3><div id="cfgstate"></div></div>
+  <div class="card x c6"><h3>Einstellungsspeicher</h3><div id="cfgstate"></div></div>
  </div>
 </section>
 
@@ -152,7 +162,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
  <div class="grid">
   <div class="card c12"><h3>Dienste</h3><div id="svcs"></div></div>
   <div class="card c12"><h3>Empfohlen</h3><div class="pkgs" id="rec"></div></div>
-  <div class="card c12"><h3>Paketsuche</h3>
+  <div class="card x c12"><h3>Paketsuche</h3>
    <div class="row"><input id="pq" class="sp1" placeholder="Paket suchen" onkeydown="if(event.key=='Enter')pkgList()"><button onclick="pkgList()">Suchen</button><button onclick="pkgList(1)">Installierte</button><button onclick="pkgOp('','update')">Liste aktualisieren</button><button onclick="pkgOp('','upgrade')"><svg class="i"><use href="#i-up"/></svg>Alle aktualisieren</button></div>
    <div class="row mt"><input id="pn" class="sp1" placeholder="Paketname"><button class="p" onclick="pkgOp(val('pn'),'install')">Installieren</button><button class="d" onclick="pkgOp(val('pn'),'remove')">Entfernen</button></div>
    <pre id="pout" class="mt">–</pre><div class="row mt" id="pkgsetup"></div></div>
@@ -197,7 +207,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
 
 <section id="sys" class="sec"><h2>System &amp; Update</h2><p class="lead">Zwei Kernel-Slots: Slot 2 nimmt Updates auf, Slot 1 ist der Rückfall bei Stromtrennung.</p>
  <div class="grid">
-  <div class="card c12"><h3>Kernel-Slots</h3><div class="slots">
+  <div class="card x c12"><h3>Kernel-Slots</h3><div class="slots">
    <div class="slot" id="sl1"><b>Slot 1 · kernel_1</b><div class="k">Rückfall-Kernel. Startet, wenn ein Start hängt und der Strom getrennt wird. Schreibgeschützt.</div></div>
    <div class="slot" id="sl2"><b>Slot 2 · kernel_2</b><div class="k">Update-Slot. Ein neuer Kernel wird hier geschrieben und beim nächsten Start einmal getestet.</div></div></div>
    <div class="row mt"><span id="bootinfo"></span><span class="sp1"></span><button onclick="post('boot',{mode:'own'})">Nächster Start: Slot 2</button><button onclick="post('boot',{mode:'stock'})">Nächster Start: Slot 1</button></div></div>
@@ -205,7 +215,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
    <label class="drop" id="drop"><input type="file" id="upf" hidden><svg class="i" style="width:28px;height:28px"><use href="#i-up"/></svg><div>uImage hierher ziehen oder klicken</div><div class="k">max. 10 MB, Ladeadresse 0x02000040</div></label>
    <div class="row mt"><input id="upu" class="sp1" placeholder="oder Adresse: http://.../uImage"><button onclick="fromUrl()">Laden &amp; prüfen</button></div>
    <div id="upres" class="mt"></div></div>
-  <div class="card c7"><h3>E-Mail-Benachrichtigung</h3><div class="f">
+  <div class="card x c7"><h3>E-Mail-Benachrichtigung</h3><div class="f">
    <label>Empfänger</label><input id="c_MAIL_TO" type="email"><label>Absender</label><input id="c_MAIL_FROM" type="email">
    <label>SMTP-Server:Port</label><input id="c_MAIL_SMTP" placeholder="smtp.example.org:587"><label>Benutzer</label><input id="c_MAIL_USER" autocomplete="off"><label>Passwort</label><input id="c_MAIL_PASS" type="password" autocomplete="new-password">
   </div><div class="row mt"><button class="p" onclick="saveCfg(['MAIL_TO','MAIL_FROM','MAIL_SMTP','MAIL_USER','MAIL_PASS'])">Speichern</button><button onclick="post('mail_test')">Testmail</button></div>
@@ -213,7 +223,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
   <div class="card c5"><h3>Einstellungen sichern</h3><div class="row"><a href="/cgi-bin/api?a=backup"><button>Sicherung herunterladen</button></a>
    <label><input type="file" id="rsf" hidden onchange="restore(this.files[0])"><button onclick="$('rsf').click()">Wiederherstellen</button></label></div>
    <p class="hint">Enthält Passwörter und den SSH-Hostschlüssel. Sicher aufbewahren.</p></div>
-  <div class="card c5"><h3>Strom</h3><div class="row"><button onclick="ask('Neu starten?',()=>post('reboot'))"><svg class="i"><use href="#i-redo"/></svg>Neu starten</button><button class="d" onclick="ask('Herunterfahren?',()=>post('poweroff'))"><svg class="i"><use href="#i-power"/></svg>Herunterfahren</button></div></div>
+  <div class="card c5"><h3>Strom</h3><div class="row"><button onclick="wizOpen()">Einrichtungsassistent</button><button onclick="ask('Neu starten?',()=>post('reboot'))"><svg class="i"><use href="#i-redo"/></svg>Neu starten</button><button class="d" onclick="ask('Herunterfahren?',()=>post('poweroff'))"><svg class="i"><use href="#i-power"/></svg>Herunterfahren</button></div></div>
  </div>
 </section>
 
@@ -251,11 +261,14 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
 </main>
 <div id="toasts"></div>
 <div id="pal" onclick="if(event.target==this)palClose()"><div><input id="pi" placeholder="Seite oder Aktion ..." autocomplete="off"><div id="pl"></div></div></div>
+<div id="wiz"><div class="box"><div class="steps" id="wst"></div><div id="wb"></div>
+ <div class="row mt" style="justify-content:space-between"><button id="wskip" onclick="wizSkip()">Später</button><div class="row"><button id="wback" onclick="wizGo(WS-1)">Zurück</button><button class="p" id="wnext" onclick="wizNext()">Weiter</button></div></div></div></div>
 <dialog id="dlg"><p id="dq" style="margin-top:0"></p><input id="dv" style="display:none"><div class="row mt" style="justify-content:flex-end"><button onclick="dlg.close()">Abbrechen</button><button class="p" id="dok">OK</button></div></dialog>
 <script>
 const $=id=>document.getElementById(id),val=id=>$(id).value,esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ic=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
-const TABS=[['dash','Übersicht'],['disk','Speicher'],['net','Netzwerk'],['pkg','Dienste'],['hw','Hardware'],['sys','System'],['clu','Verbund'],['term','Terminal'],['log','Protokoll']];
+const TABS=[['dash','Übersicht',1],['disk','Speicher',1],['net','Netzwerk'],['pkg','Dienste',1],['hw','Hardware'],['sys','System',1],['clu','Verbund'],['term','Terminal'],['log','Protokoll']];
+const M=()=>document.documentElement.dataset.m,VT=()=>TABS.filter(t=>t[2]||M()=='expert');document.documentElement.dataset.m=localStorage.m||'simple';
 const REC=[['ksmbd-tools','Windows-Freigaben (SMB)'],['minidlna','Medienserver für TV (DLNA)'],['wireguard-tools','VPN von unterwegs'],['rsync','Backups zu einem Server'],['htop','Prozesse ansehen'],['transmission-daemon','BitTorrent']];
 let S=null,C={},cwd='/',hist=[],hi=0,LOG='',last=null;const H={rx:[],tx:[],cpu:[]},N=60;
 /* --- Basis --- */
@@ -284,7 +297,7 @@ function hover(id,fmt,names){const c=$(id),tp=c.nextElementSibling;c.onmousemove
  tp.textContent=`vor ${Math.round((N-1-i)*3)} s · `+vals.join(' · ');tp.style.display='block';tp.style.left=Math.min(r.width-tp.offsetWidth,Math.max(0,e.clientX-r.left-tp.offsetWidth/2))+'px'};c.onmouseleave=()=>tp.style.display='none'}
 const push=(a,v)=>{a.push(v);if(a.length>N)a.shift()};
 /* --- Darstellung --- */
-function render(){const s=S,now=Date.now();$('brand').classList.remove('off');$('hn').textContent=s.host;document.title=s.host+' · NSA325';
+function render(){const s=S,now=Date.now();renderFiles();$('brand').classList.remove('off');$('hn').textContent=s.host;document.title=s.host+' · NSA325';
  if(last){const dt=(now-last.t)/1000;push(H.rx,Math.max(0,(s.rx-last.rx)/dt));push(H.tx,Math.max(0,(s.tx-last.tx)/dt))}last={t:now,rx:+s.rx,tx:+s.tx};push(H.cpu,+s.load[0]);
  const mu=(s.mem_total-s.mem_avail)/s.mem_total,tc=s.temp_mc?s.temp_mc/1000:null;
  $('sub').textContent=`${s.ip4||'keine IP'} · Kernel ${s.kernel}`;
@@ -363,7 +376,7 @@ async function dlAdd(){if(!val('dlu'))return;await post('dl_add',{url:val('dlu')
 async function events(){try{const j=await api('log'),L=(j.out||'').split('\n').filter(l=>/nsa325:|ata\d|sd[a-z]|eth0|usb \d/.test(l)).slice(-8).reverse();
  $('evts').innerHTML=L.length?L.map(l=>{const m=l.match(/^\[\s*([\d.]+)\]\s*(.*)$/)||[0,'',l],s=+m[1],txt=m[2].replace(/^nsa325:\s*/,''),c=/fehl|error|fail|alarm|nicht/i.test(txt)?'er':/warn|abgeschaltet/i.test(txt)?'wa':'';
   return `<div class="ev"><span class="d ${c}"></span><time>${fmtUp(s)}</time><span>${esc(txt)}</span></div>`}).join(''):'Keine Ereignisse.'}catch(e){}}
-addEventListener('keydown',e=>{if(e.altKey&&/^[1-9]$/.test(e.key)&&TABS[e.key-1]){e.preventDefault();go(TABS[e.key-1][0])}});
+addEventListener('keydown',e=>{if(e.altKey&&/^[1-9]$/.test(e.key)&&VT()[e.key-1]){e.preventDefault();go(VT()[e.key-1][0])}});
 /* --- Aktionen --- */
 function fillCfg(){for(const k in C){const e=$('c_'+k);if(!e||document.activeElement===e)continue;e.type=='checkbox'?e.checked=C[k]=='1':e.value=C[k]}netMode()}
 function netMode(){document.querySelectorAll('.st').forEach(e=>e.style.display=val('c_NET_MODE')=='static'?'':'none')}
@@ -384,14 +397,68 @@ async function fromUrl(){$('upres').textContent='Lade ...';showImg(await api('up
 function flash(h){ask('Neuen Kernel jetzt in Slot 2 schreiben? Er wird beim nächsten Start getestet.',async()=>{$('upres').textContent='Schreibe und prüfe ...';const j=await api('flash',{sha256:h});$('upres').innerHTML='<span class="tag '+(j.ok?'ok':'er')+'">'+esc(j.msg)+'</span>';refresh()})}
 async function loadLog(){const j=await api('log');LOG=j.out||'';logShow()}
 function logShow(){const q=val('lf').toLowerCase(),o=$('lout'),b=o.scrollTop+o.clientHeight>=o.scrollHeight-20;o.textContent=q?LOG.split('\n').filter(l=>l.toLowerCase().includes(q)).join('\n'):LOG;if(b)o.scrollTop=1e9}
+/* --- Ansicht: einfach / Experte --- */
+function setMode(m){document.documentElement.dataset.m=m;localStorage.m=m;document.querySelectorAll('#seg a').forEach(a=>a.classList.toggle('on',a.dataset.m==m));go(location.hash.slice(1))}
+function renderFiles(){const ip=(S.ip4||'').split('/')[0];
+ $('files').innerHTML=S.smb?`<h3>Dateien im Netzwerk</h3><div class="row" style="gap:16px;align-items:flex-start"><div class="sp1" style="min-width:230px"><div class="k">Windows: in die Explorer-Adresszeile</div><div class="share">\\\\${esc(ip)}\\data</div></div>
+  <div class="sp1" style="min-width:230px"><div class="k">Mac: Finder, Gehe zu, Mit Server verbinden · Linux</div><div class="share">smb://${esc(ip)}/data</div></div></div><p class="hint">Benutzer admin, Passwort wie in der Weboberfläche.</p>`
+  :`<h3>Dateien im Netzwerk</h3><div class="row"><span class="k sp1">Die Datenplatte ist noch nicht als Netzlaufwerk freigegeben.</span><button class="p" onclick="wizOpen(3)">Jetzt einrichten</button></div>`}
+/* --- Einrichtungsassistent --- */
+let WS=0,WD={},WR=0;const PT=['ext2','ext3','ext4','vfat','exfat','xfs','btrfs'],PWOK=/^[A-Za-z0-9._:\/@,+=?&%~ -]+$/;
+const wparts=()=>S.disks.flatMap(d=>d.parts.filter(p=>PT.includes(p.type)).map(p=>({...p,model:d.model})));
+function wizOpen(st){const ps=wparts(),big=ps.slice().sort((a,b)=>b.mb-a.mb)[0];
+ WD={host:C.HOSTNAME||'nsa325',tel:C.TELNET=='1'&&st==null?false:C.TELNET=='1',pw:'',cfg:!S.cfg_persistent,dev:ps.some(p=>p.name==C.DATA_DEV)?C.DATA_DEV:big?.name||'',rw:true,smb:!S.smb};
+ WS=st||0;WR=0;$('wiz').classList.add('on');wizR()}
+function wizSkip(){if(WR==1)return;sessionStorage.wz=1;$('wiz').classList.remove('on');refresh()}
+function wizGo(n){WS=Math.max(0,n);wizR()}
+const ch=(id,on,t,d,type='checkbox',name='',v='')=>`<label class="ch"><input type="${type}" ${id?`id="${id}"`:''} ${name?`name="${name}" value="${esc(v)}"`:''} ${on?'checked':''}><span><b>${t}</b><div class="k">${d}</div></span></label>`;
+function wizR(){try{$('wst').innerHTML=[0,1,2,3,4].map(i=>`<i class="${i<=WS?'on':''}"></i>`).join('');const pwset=!['','1234'].includes(C.WEB_PASS);let h='';
+ if(WS==0)h=`<h2>Willkommen bei Zy-DE-OS</h2><p class="lead">In wenigen Schritten ist dein NAS bereit: Zugang sichern, Platte wählen, Dateien im Netzwerk teilen. Alles lässt sich später ändern.</p>
+  <div class="f"><label>Gerätename</label><input id="w_host" value="${esc(WD.host)}" maxlength="15"></div><p class="hint">Unter diesem Namen erscheint das NAS im Netzwerk. Buchstaben, Ziffern und Bindestrich, höchstens 15 Zeichen.</p>`;
+ if(WS==1)h=`<h2>Zugang sichern</h2><p class="lead">${pwset?'Ein eigenes Passwort ist gesetzt. Leer lassen, um es zu behalten.':'Das Standardpasswort 1234 kennt jeder. Wähle ein eigenes für die Weboberfläche und die Netzwerkfreigabe.'}</p>
+  <div class="f"><label>Neues Passwort</label><input id="w_p1" type="password" autocomplete="new-password"><label>Wiederholen</label><input id="w_p2" type="password" autocomplete="new-password"></div>
+  <p class="hint">Mindestens 6 Zeichen. Erlaubt sind Buchstaben ohne Umlaute, Ziffern, Leerzeichen und . _ : / @ , + = ? &amp; % ~ -</p>
+  ${ch('w_tel',WD.tel,'Telnet erlauben','Root-Zugang ohne Passwort, nur für die Fehlersuche. Empfohlen: aus.')}`;
+ if(WS==2){const ps=wparts();h=`<h2>Speicher</h2><p class="lead">Wo deine Dateien liegen und wo das NAS seine Einstellungen ablegt.</p>
+  ${S.cfg_persistent?'<span class="tag ok">Einstellungsspeicher ist eingerichtet</span>':ch('w_cfg',WD.cfg,'Einstellungen dauerhaft speichern','Legt im internen Flash einen Einstellungsspeicher an. Ohne ihn sind Änderungen nach einem Neustart verloren.')}
+  <h3 class="mt" style="margin-top:18px">Datenplatte</h3>${ps.length?ps.map(p=>ch('',p.name==WD.dev,`${esc(p.name)} · ${(p.mb/1024).toFixed(0)} GB ${esc(p.type)}`,`${esc(p.model)}${p.kb_total?' · '+fmtB(p.kb_used*1024)+' belegt':''}`,'radio','w_dev',p.name)).join('')
+  +ch('w_rw',WD.rw,'Schreiben erlauben','Nötig für die Netzwerkfreigabe, Downloads und Pakete.'):'<p class="k">Keine nutzbare Partition gefunden. Platte einbauen oder in der Expertenansicht unter Speicher formatieren.</p>'}`}
+ if(WS==3)h=`<h2>Dateien im Netzwerk</h2><p class="lead">Die Datenplatte erscheint auf jedem PC, Mac und Handy im Heimnetz als Netzlaufwerk.</p>
+  ${S.smb?'<span class="tag ok">Freigabe läuft bereits</span>':ch('w_smb',WD.smb,'Windows- und Mac-Freigabe einrichten','Lädt Samba (rund 25 MB) aus dem Internet in den internen Speicher. Dauert 3 bis 5 Minuten.')}`;
+ if(WS==4)h=`<h2>${WR==2?'Fertig':'Wird eingerichtet ...'}</h2><p class="lead">${WR==2?'Dein NAS ist bereit.':'Bitte das Fenster offen lassen.'}</p><div class="prog" id="wprog"></div><div id="wdone"></div>`;
+ $('wb').innerHTML=h;$('wback').style.display=WS&&WS<4?'':'none';$('wskip').style.display=WS<4?'':'none';
+ $('wnext').textContent=WS==3?'Einrichten':WS==4?'Zur Übersicht':'Weiter';$('wnext').disabled=WS==4&&WR!=2;
+ if(WS==4&&WR==0)wizRun()}catch(e){$('wiz').classList.remove('on');toast('Assistent: '+e.message,1)}}
+function wizNext(){const v=id=>$(id)?.value??'',c=id=>$(id)?.checked;
+ if(WS==0){WD.host=v('w_host').trim();if(!/^[A-Za-z0-9-]{1,15}$/.test(WD.host))return toast('Gerätename: nur Buchstaben, Ziffern und Bindestrich, höchstens 15 Zeichen',1)}
+ if(WS==1){const p=v('w_p1');if(p||['','1234'].includes(C.WEB_PASS)){if(p.length<6)return toast('Passwort: mindestens 6 Zeichen',1);if(p=='123456'||p=='1234')return toast('Bitte ein weniger leichtes Passwort',1);if(!PWOK.test(p))return toast('Passwort enthält nicht erlaubte Zeichen',1);if(p!=v('w_p2'))return toast('Passwörter stimmen nicht überein',1)}WD.pw=p;WD.tel=c('w_tel')}
+ if(WS==2){if($('w_cfg'))WD.cfg=c('w_cfg');const r=document.querySelector('input[name=w_dev]:checked');WD.dev=r?r.value:'';WD.rw=!!c('w_rw')}
+ if(WS==3)WD.smb=!S.smb&&!!c('w_smb');
+ if(WS==4){$('wiz').classList.remove('on');sessionStorage.wz=1;refresh();return}
+ wizGo(WS+1)}
+async function wizRun(){WR=1;const T=[],b={HOSTNAME:WD.host,TELNET:WD.tel?'1':'0'};if(WD.pw)b.WEB_PASS=WD.pw;if(WD.dev)b.DATA_DEV=WD.dev;
+ if(WD.cfg&&!S.cfg_persistent)T.push(['Einstellungsspeicher anlegen',()=>api('cfg_format',{confirm:'yes'})]);
+ T.push(['Name, Passwort und Zugang speichern',()=>api('config_set',b)]);
+ if(WD.dev&&WD.rw)T.push([`Datenplatte ${WD.dev} beschreibbar einhängen`,()=>api('mount',{dev:WD.dev,mode:'rw'})]);
+ if(WD.smb){if(!S.opt&&S.opt_store!='nand')T.push(['Paketspeicher im internen Flash anlegen',async()=>{const j=await api('opt_format',{confirm:'yes'});return j.ok?j:{ok:1,msg:'übersprungen: '+j.msg}}]);
+  if(!S.opt)T.push(['Paketverwaltung installieren',()=>api('pkg_setup',{})]);
+  T.push(['Samba installieren und Freigabe starten',()=>api('smb_install',{})])}
+ T.push(['Einrichtung abschließen',()=>api('config_set',{SETUP_DONE:'1'})]);
+ $('wprog').innerHTML=T.map((t,i)=>`<div><span class="s" id="ws${i}"></span><span class="sp1">${esc(t[0])}<div class="k" id="wm${i}"></div></span></div>`).join('');let bad=0;
+ for(let i=0;i<T.length;i++){$('ws'+i).className='s run';let j;try{j=await T[i][1]()}catch(e){j={ok:0,msg:'Keine Verbindung'}}
+  $('ws'+i).className='s '+(j.ok?'ok':'er');if(!j.ok){bad=1;$('wm'+i).textContent=j.msg||'Fehler'}else if(/^übersprungen/.test(j.msg||''))$('wm'+i).textContent=j.msg}
+ C=await api('config');fillCfg();await refresh();WR=2;const ip=(S.ip4||'').split('/')[0],p=$('wprog').innerHTML;wizR();$('wprog').innerHTML=p;
+ $('wdone').innerHTML=(bad?'<p class="hint" style="color:var(--er)">Nicht alles hat geklappt. Die Schritte mit Fehler lassen sich in der Expertenansicht einzeln wiederholen.</p>':'')
+  +(S.smb?`<div class="k mt">Netzlaufwerk unter Windows</div><div class="share">\\\\${esc(ip)}\\data</div><div class="k mt">Mac und Linux</div><div class="share">smb://${esc(ip)}/data</div>`:'')
+  +(WD.host!=S.host?`<p class="hint">Der neue Gerätename gilt nach einem Neustart. <a style="cursor:pointer;color:var(--ac)" onclick="post('reboot')">Jetzt neu starten</a></p>`:'')}
 /* --- Navigation --- */
-$('tabs').innerHTML=TABS.map(([id,t])=>`<a data-s="${id}">${ic(id=='hw'?'chip':id)}<span>${t}</span></a>`).join('');
-function go(id){if(!$(id))id='dash';document.querySelectorAll('.tabs a,.sec').forEach(x=>x.classList.toggle('on',x.id==id||x.dataset.s==id));if(location.hash!='#'+id)history.replaceState(0,'','#'+id);
+$('tabs').innerHTML=TABS.map(([id,t,s])=>`<a data-s="${id}" class="${s?'':'x'}">${ic(id=='hw'?'chip':id)}<span>${t}</span></a>`).join('');
+function go(id){if(!VT().some(t=>t[0]==id))id='dash';document.querySelectorAll('.tabs a,.sec').forEach(x=>x.classList.toggle('on',x.id==id||x.dataset.s==id));if(location.hash!='#'+id)history.replaceState(0,'','#'+id);
  if(id=='log')loadLog();if(id=='clu'){cluster();ariaInfo()}if(id=='term')$('ti').focus();if(id=='dash')requestAnimationFrame(draw)}
-document.querySelectorAll('.tabs a').forEach(a=>a.onclick=()=>go(a.dataset.s));
+document.querySelectorAll('.tabs a').forEach(a=>a.onclick=()=>go(a.dataset.s));document.querySelectorAll('#seg a').forEach(a=>a.classList.toggle('on',a.dataset.m==M()));
 /* --- Befehlspalette --- */
-const ACTS=()=>[...TABS.map(([id,t])=>[t,'Seite',()=>go(id)]),['Neu starten','Aktion',()=>ask('Neu starten?',()=>post('reboot'))],['Herunterfahren','Aktion',()=>ask('Herunterfahren?',()=>post('poweroff'))],
- ['Platten schlafen legen','Aktion',()=>post('spindown_now')],['Hell/Dunkel umschalten','Aktion',theme],['Nächster Start: Slot 1','Aktion',()=>post('boot',{mode:'stock'})],['Nächster Start: Slot 2','Aktion',()=>post('boot',{mode:'own'})]];
+const ACTS=()=>[...VT().map(([id,t])=>[t,'Seite',()=>go(id)]),['Neu starten','Aktion',()=>ask('Neu starten?',()=>post('reboot'))],['Herunterfahren','Aktion',()=>ask('Herunterfahren?',()=>post('poweroff'))],
+ ['Platten schlafen legen','Aktion',()=>post('spindown_now')],['Hell/Dunkel umschalten','Aktion',theme],['Einfache Ansicht','Aktion',()=>setMode('simple')],['Expertenansicht','Aktion',()=>setMode('expert')],['Einrichtungsassistent','Aktion',()=>wizOpen()],['Nächster Start: Slot 1','Aktion',()=>post('boot',{mode:'stock'})],['Nächster Start: Slot 2','Aktion',()=>post('boot',{mode:'own'})]];
 let PA=[],PI=0;
 function palOpen(){$('pal').classList.add('on');$('pi').value='';palF();$('pi').focus()}function palClose(){$('pal').classList.remove('on')}
 function palF(){const q=val('pi').toLowerCase();PA=ACTS().filter(a=>a[0].toLowerCase().includes(q));PI=0;palR()}
@@ -408,5 +475,7 @@ const dr=$('drop');$('upf').onchange=e=>upFile(e.target.files[0]);dr.ondragover=
 dr.ondrop=e=>{e.preventDefault();dr.classList.remove('hv');upFile(e.dataTransfer.files[0])};
 addEventListener('resize',draw);hover('c-net',v=>fmtB(v)+'/s',['↓','↑']);hover('c-cpu',v=>(+v).toFixed(2),['Last']);
 (async()=>{go(location.hash.slice(1));try{C=await api('config');fillCfg();window.TRIG=(await api('led_triggers')).split(/\s+/).filter(Boolean)}catch(e){}
- refresh();setInterval(()=>{if(!document.hidden)refresh()},3000);setInterval(()=>{if($('lauto').checked&&$('log').classList.contains('on'))loadLog()},3000)})();
+
+ try{await refresh();if(C.SETUP_DONE!='1'&&!sessionStorage.wz)wizOpen()}catch(e){}
+ setInterval(()=>{if(!document.hidden)refresh()},3000);setInterval(()=>{if($('lauto').checked&&$('log').classList.contains('on'))loadLog()},3000)})();
 </script></body></html>
