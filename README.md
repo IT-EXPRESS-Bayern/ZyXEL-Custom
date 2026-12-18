@@ -228,7 +228,8 @@ HTTP ist im LAN unverschlüsselt. Für Zugriff von außen WireGuard verwenden, n
 
 ## Bekannte Einschränkungen
 
-- Der Installer ist bisher nur an einem Gerät erprobt. Wer ganz sicher gehen will, hat einen seriellen
+- Das System läuft bisher auf einem Gerät. Der Installer wurde noch nicht gegen eine unveränderte
+  Original-Firmware getestet. Wer ganz sicher gehen will, hat einen seriellen
   3,3-V-Adapter griffbereit.
 - Der Gehäuse-Controller bestätigt Einstellungen nicht. Verhalten nach Stromausfall und Wake-on-LAN sind
   deshalb nicht überprüfbar. Den Lüfter regelt er selbst.
