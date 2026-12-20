@@ -49,7 +49,7 @@ fetch https://github.com/u-boot/u-boot/archive/refs/tags/v$UB_VER.tar.gz ub.tar.
   make -s -j"$J" CROSS_COMPILE=$CROSS envtools HOSTLDFLAGS=-static )
 
 # --- mke2fs und e2fsck fuer ext4 (BusyBox kann nur ext2) ---
-fetch https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2_VER/e2fsprogs-$E2_VER.tar.xz e2.tar.xz
+fetch https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2_VER/e2fsprogs-$E2_VER.tar.xz e2.tar.xz
 [ -d e2fsprogs-$E2_VER ] || tar xJf e2.tar.xz
 ( cd e2fsprogs-$E2_VER
   [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-nls --disable-uuidd --disable-fuse2fs --disable-debugfs --disable-imager --disable-resizer --disable-defrag --without-libarchive CFLAGS=-Os LDFLAGS=-static
