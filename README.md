@@ -37,7 +37,7 @@ Leerlauf rund 20 MB RAM und hat eine Last von etwa 0,02.
 |---|---|
 | **Bedienung** | Einfache Ansicht für den Alltag, Expertenansicht mit allen Einstellungen, Umschalten oben rechts |
 | **Einrichtung** | Assistent beim ersten Aufruf: Name, Passwort, Datenplatte, Netzwerkfreigabe |
-| **Freigabe** | Datenplatte als Netzlaufwerk für Windows, macOS und Linux (Samba, SMB2/3), sichtbar in der Netzwerkumgebung |
+| **Freigabe** | Datenplatte als Netzlaufwerk für Windows, macOS und Linux (Samba, SMB2/3), sichtbar in der Netzwerkumgebung. Weitere Platten, auch per USB, jeweils als eigene Freigabe |
 | **Übersicht** | Geräteansicht mit Live-LEDs, Zustandsbewertung, Last/RAM/Netz als Live-Diagramme, Ereignisse |
 | **Speicher** | Partitionen ro/rw/aus, Datenplatte wählen, leere Platten und Partitionen mit ext4 formatieren, Spindown |
 | **Sicherung** | Täglich auf eine zweite oder USB-Platte, nur neue und geänderte Dateien, ältere Versionen bleiben erhalten |
@@ -151,6 +151,12 @@ Beim ersten Aufruf der Weboberfläche führt ein Assistent durch die Einrichtung
 Danach ist die Platte erreichbar unter `\\<nas>\data` (Windows-Explorer) bzw. `smb://<nas>/data` (Finder,
 Linux), Benutzer `admin` mit dem Web-Passwort. Ändert man das Web-Passwort, ändert sich das Freigabe-Passwort mit.
 
+**Weitere Platten freigeben:** Unter *Speicher* bei der Partition auf *Freigeben* klicken und einen Namen vergeben, zum
+Beispiel `hdd` oder `ssd`. Jede Platte ist dann einzeln unter `\\<nas>\<name>` erreichbar und lässt sich in Windows als
+eigenes Laufwerk einbinden. Zum Schreiben den Modus auf *lesen + schreiben* stellen. Freigabe, Modus und Datenplatte hängen
+an der Kennung (UUID) des Dateisystems und bleiben deshalb auch an einem anderen USB-Anschluss erhalten. Die Copy-Taste überspringt
+freigegebene Platten.
+
 Die Oberfläche startet in der **einfachen Ansicht** mit Übersicht, Speicher, Diensten und System. Oben rechts
 lässt sich auf **Experte** umschalten: dann kommen Netzwerk, Hardware, Verbund, Terminal und Protokoll dazu.
 Sobald ein eigenes Passwort gesetzt ist, lässt sich der Assistent überspringen und jederzeit unter *System* erneut starten.
@@ -208,6 +214,7 @@ Die Oberfläche ist eine einzelne HTML-Datei ohne externe Abhängigkeiten. Alle 
 | `mount`, `mkfs`, `fsck`, `data_dev`, `backup_now` | Speicher und Sicherung |
 | `cfg_format`, `opt_format` | Einstellungs- und Paketspeicher im NAND anlegen |
 | `smb_install` | Samba installieren und Freigabe starten |
+| `share` | Platte unter eigenem Namen freigeben (`dev`, `name`; leerer Name hebt auf) |
 | `upload`, `update_url`, `flash` | Kernel-Update |
 | `backup`, `restore` | Einstellungen sichern |
 | `cluster`, `cluster_join`, `dl_add` | Verbund und Downloads |
