@@ -39,14 +39,17 @@ Leerlauf rund 20 MB RAM und hat eine Last von etwa 0,02.
 | **Einrichtung** | Assistent beim ersten Aufruf: Name, Passwort, Datenplatte, Netzwerkfreigabe |
 | **Freigabe** | Datenplatte als Netzlaufwerk für Windows, macOS und Linux (Samba, SMB2/3), sichtbar in der Netzwerkumgebung |
 | **Übersicht** | Geräteansicht mit Live-LEDs, Zustandsbewertung, Last/RAM/Netz als Live-Diagramme, Ereignisse |
-| **Speicher** | Partitionen ro/rw/aus, Datenplatte wählen, ext4 formatieren, Spindown |
+| **Speicher** | Partitionen ro/rw/aus, Datenplatte wählen, leere Platten und Partitionen mit ext4 formatieren, Spindown |
+| **USB** | Datenträger werden beim Einstecken eingehängt (ext4, FAT, exFAT, NTFS), standardmäßig nur lesend |
+| **Fernzugriff** | WireGuard mit QR-Code für Handy und Laptop, Zugriff auf das NAS selbst |
+| **Werbeblocker** | NAS als DNS-Server, der Werbung und Tracker für das ganze Heimnetz sperrt |
 | **Netzwerk** | DHCP oder statisch, NTP, Zeitzone, DynDNS (DuckDNS, dynv6, ipv64 …) |
 | **Zugang** | Web-Login mit Challenge-Response, SSH (Dropbear, nur Schlüssel), Telnet abschaltbar |
-| **Dienste** | Entware (ARMv5): SMB, DLNA, WireGuard, rsync und mehr per Klick |
+| **Dienste** | Entware (ARMv5): DLNA, rsync, BitTorrent und mehr per Klick |
 | **Hardware** | CPU-Governor, LEDs, Tasten (Power, Reset, Copy), Temperaturschutz |
 | **Copy-Taste** | USB-Datenträger per Knopfdruck auf die Datenplatte kopieren |
 | **Überwachung** | E-Mail-Alarme, SMART, USV (NUT), Zeitplan, Wake-on-LAN |
-| **System** | Zwei Kernel-Slots, Update per Upload, Adresse oder Installer |
+| **System** | Zwei Kernel-Slots, Update per Klick von GitHub, Upload, Adresse oder Installer |
 | **Einstellungen** | Dauerhaft als UBIFS im NAND, Sicherung und Wiederherstellung als Datei |
 | **Verbund** | Zwei Geräte koppeln: Downloads verteilen, Daten spiegeln |
 | **Downloads** | aria2-kompatible Schnittstelle für Browser-Erweiterungen |
@@ -69,7 +72,7 @@ Leerlauf rund 20 MB RAM und hat eine Last von etwa 0,02.
 | 1 | uboot_env | 512 KB | U-Boot-Umgebung |
 | 2–4 | key_store, info, etc | | Daten der Original-Firmware |
 | 5 | kernel_1 | 10 MB | Kernel-Slot 1 |
-| 6 | rootfs1 | 48 MB | frei |
+| 6 | rootfs1 | 48 MB | Pakete (UBIFS, /opt) |
 | 7 | kernel_2 | 10 MB | Kernel-Slot 2 |
 | 8 | rootfs2 | 48 MB | Einstellungen (UBIFS) |
 
@@ -153,11 +156,14 @@ Der Assistent lässt sich überspringen und jederzeit unter *System* erneut star
 
 ## Updates
 
+- **Ein Klick:** *System → Auf Updates prüfen* vergleicht mit dem neuesten Release. Der Browser holt die Prüfsumme von
+  GitHub, das NAS lädt die Datei, und nur bei Übereinstimmung lässt sie sich installieren.
 - **Weboberfläche:** *System → Kernel-Update*, Datei hineinziehen oder eine Adresse angeben. Die Prüfsumme wird
   vor und nach dem Schreiben verglichen.
 - **Installer:** Derselbe Befehl wie bei der Installation erkennt Zy-DE-OS und spielt das neueste Release ein.
 
 Ein neuer Kernel wird einmal zur Probe gestartet. Hängt er, startet nach dem Ziehen des Netzsteckers Slot 1.
+
 ## Selbst bauen
 
 Jeder Push baut automatisch über GitHub Actions. Ein Tag `v*` erzeugt ein Release mit `uImage`, `SHA256SUMS`
@@ -180,7 +186,7 @@ Alles ist fest eingebaut, es gibt keine Module. `/proc/config.gz` ist aktiv.
 ## Aufbau
 
 ```
-build.sh                    Build von BusyBox, Dropbear, fw_printenv, Kernel und uImage
+build.sh                    Build von BusyBox, Dropbear, fw_printenv, mke2fs, Kernel und uImage
 kernel-options.sh           Kernel-Optionen
 rootfs/init                 PID 1
 rootfs/etc/rc.sh            Systemstart: Watchdog, Netz, Platten, Dienste, Slot-Rearm
@@ -204,6 +210,7 @@ Die Oberfläche ist eine einzelne HTML-Datei ohne externe Abhängigkeiten. Alle 
 | `upload`, `update_url`, `flash` | Kernel-Update |
 | `backup`, `restore` | Einstellungen sichern |
 | `cluster`, `cluster_join`, `dl_add` | Verbund und Downloads |
+| `tool_install`, `wg_info`, `wg_add`, `wg_del` | WireGuard und Werbeblocker |
 
 Ohne gültige Sitzung antwortet die API mit `{"auth":true}`.
 
@@ -218,7 +225,8 @@ Prüfsumme gesichert und nur einmal gültig.
 
 ## Sicherheit
 
-- Das Passwort verlässt den Browser nie im Klartext (Challenge-Response mit SHA-256 und Einmal-Nonce).
+- Beim Anmelden verlässt das Passwort den Browser nie im Klartext (Challenge-Response mit SHA-256 und Einmal-Nonce).
+  Nur beim Ändern wird das neue Passwort einmal unverschlüsselt im LAN übertragen.
 - Sitzungen als `HttpOnly`-Cookie mit `SameSite=Strict`.
 - SSH nur mit Schlüssel. Telnet lässt sich abschalten und sollte nach der Einrichtung aus sein.
 - Die U-Boot-Partition ist im Kernel schreibgeschützt.
@@ -236,6 +244,8 @@ HTTP ist im LAN unverschlüsselt. Für Zugriff von außen WireGuard verwenden, n
 - Die Netzwerkfreigabe erzwingt keine Verschlüsselung. Sie ist fürs Heimnetz gedacht, nicht fürs Internet.
 - Der Spiegel überträgt im LAN unverschlüsselt und jedes Mal vollständig.
 - Downloads hinter einem Login (Cookies) lädt weiter der PC.
+- WireGuard führt nur zum NAS, nicht zu anderen Geräten im Heimnetz. IPv6 ist im Kernel nicht enthalten.
+- E-Mail-Alarme sind nur über Port 465 verschlüsselt, STARTTLS (Port 587) geht nicht.
 
 ## Lizenz
 

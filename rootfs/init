@@ -1,6 +1,6 @@
 #!/bin/sh
 # PID 1 des NSA325-Systems. NAND-Schreibzugriffe nur: U-Boot-Env (bootcmd),
-# rootfs2 (Einstellungen, UBIFS) und kernel_2 (Update ueber Weboberflaeche).
+# rootfs2/rootfs1 (Einstellungen und Pakete, UBIFS) und die Kernel-Slots (Update).
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/opt/bin:/opt/sbin
 mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>/dev/null
 mkdir -p /dev/pts /tmp /mnt/data /cfg /opt /root /run /var/lock; mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /tmp

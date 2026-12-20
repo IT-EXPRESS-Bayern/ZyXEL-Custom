@@ -3,12 +3,19 @@ CFG=/cfg/nsa325.conf
 klog() { echo "nsa325: $*" > /dev/kmsg 2>/dev/null; }
 cfg_load() { . /etc/nsa325.defaults; [ -f $CFG ] && . $CFG; }
 # Wert pruefen: nur harmlose Zeichen, damit die Datei sicher per "." geladen werden kann
-cfg_ok() { case "$1" in *[!A-Za-z0-9._:/@,+=?\&%~\ -]*) return 1;; esac; }
+cfg_ok() { case "$1" in *[!A-Za-z0-9._:/@,+=?\&%~*\ -]*) return 1;; esac; }
+rx_ok() { cfg_ok "$1" && echo "$1" | grep -qE "^($2)$"; }
+cfg_valid() { case "$1" in
+  *_PASS) case "$2" in *"'"*) return 1;; esac; [ "$(printf '%s' "$2" | tr -cd '\040-\176')" = "$2" ];;  # druckbares ASCII ohne '
+  SCHED_ON|SCHED_OFF|MIRROR_TIME) rx_ok "$2" '|([01][0-9]|2[0-3]):[0-5][0-9]';;
+  SCHED_DAYS) rx_ok "$2" '[0-9*,/-]*';; HOSTNAME) rx_ok "$2" '[A-Za-z0-9][A-Za-z0-9-]{0,62}';;
+  WEB_PORT|WG_PORT) rx_ok "$2" '[1-9][0-9]{0,4}' && [ "$2" -le 65535 ];; DATA_DEV) rx_ok "$2" '|sd[a-z][0-9]{0,2}';;
+  *) cfg_ok "$2";; esac; }
 cfg_set() { # key value
   case "$1" in *[!A-Z0-9_]*|"") return 1;; esac
-  cfg_ok "$2" || return 1
+  cfg_valid "$1" "$2" || return 1
   mkdir -p /cfg; touch $CFG
-  grep -v "^$1=" $CFG > $CFG.new; echo "$1=\"$2\"" >> $CFG.new; mv $CFG.new $CFG; sync
+  grep -v "^$1=" $CFG > $CFG.new; printf "%s='%s'\n" "$1" "$2" >> $CFG.new; mv $CFG.new $CFG; sync
 }
 cfg_persistent() { grep -q " /cfg ubifs " /proc/mounts; }
 mtdnum() { grep "\"$1\"" /proc/mtd | cut -d: -f1 | tr -d mtd; }
@@ -22,13 +29,14 @@ cfg_mount() {
 }
 cfg_format() { # loescht rootfs2 und legt UBIFS an
   n=$(mtdnum rootfs2); [ -n "$n" ] || return 1
-  umount /cfg 2>/dev/null; ubidetach -m "$n" /dev/ubi_ctrl 2>/dev/null
-  cp $CFG /tmp/nsa325.conf.bak 2>/dev/null
+  rm -rf /tmp/cfg.bak; cp -a /cfg /tmp/cfg.bak  # vor dem Aushaengen, /cfg liegt evtl. nur im RAM
+  umount /cfg 2>/dev/null; grep -q " /cfg " /proc/mounts && return 1
+  ubidetach -m "$n" /dev/ubi_ctrl 2>/dev/null
   flash_eraseall -q /dev/mtd$n || return 1
   ubiattach -m "$n" -d 0 /dev/ubi_ctrl || return 1
   ubimkvol /dev/ubi0 -N cfg -m || return 1
   mount -t ubifs ubi0:cfg /cfg || return 1
-  [ -f /tmp/nsa325.conf.bak ] && cp /tmp/nsa325.conf.bak $CFG; sync
+  cp -a /tmp/cfg.bak/. /cfg/; rm -rf /tmp/cfg.bak; sync
 }
 # Paketspeicher /opt: UBIFS auf rootfs1 (48 MB, frueher Original-Firmware), unabhaengig von der Datenplatte
 opt_mount() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
@@ -37,7 +45,7 @@ opt_mount() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
 opt_format() { n=$(mtdnum rootfs1); [ -n "$n" ] || return 1
   # rootfs1 gehoert zur Original-Firmware, solange Slot 1 sie noch startet
   dd if=/dev/mtd$(mtdnum kernel_1) bs=64 count=1 2>/dev/null | grep -q Zy-DE-OS || return 2
-  umount /opt 2>/dev/null; ubidetach -d 1 /dev/ubi_ctrl 2>/dev/null
+  umount /opt 2>/dev/null; grep -q " /opt " /proc/mounts && return 1; ubidetach -d 1 /dev/ubi_ctrl 2>/dev/null
   flash_eraseall -q /dev/mtd$n && ubiattach -m "$n" -d 1 /dev/ubi_ctrl && ubimkvol /dev/ubi1 -N opt -m && mount -t ubifs ubi1:opt /opt && cfg_set OPT_STORE nand; }
 
 # --- Hardware ---
@@ -61,25 +69,37 @@ apply_net() {
     ip -4 addr flush dev eth0; ip addr add "$NET_IP" dev eth0; ip route replace default via "$NET_GW"
     echo "nameserver $NET_DNS" > /etc/resolv.conf
   else
-    udhcpc -b -q -i eth0 -x hostname:"$HOSTNAME" -s /etc/udhcpc.sh >/dev/null 2>&1 &
+    udhcpc -b -i eth0 -x hostname:"$HOSTNAME" -s /etc/udhcpc.sh >/dev/null 2>&1 &
   fi
 }
-apply_time() { export TZ; echo "$TZ" > /etc/TZ; hwclock -s -u 2>/dev/null; ( sleep 20; ntpd -q -n -p "$NTP" >/dev/null 2>&1 && hwclock -w -u ) & }
+apply_time() { export TZ; echo "$TZ" > /etc/TZ; hwclock -s -u 2>/dev/null; ( sleep 20; ntp_sync ) & }
+ntp_sync() { timeout 60 ntpd -q -n -p "$NTP" >/dev/null 2>&1 && hwclock -w -u; }
 
 # --- Platten ---
 # MOUNTS="sda1:rw sdb3:ro"; nicht gelistete Partitionen werden nur lesend eingehaengt
 mount_mode() { for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] && { echo "${e#*:}"; return; }; done; echo ro; }
-mount_all() {
-  for p in /sys/block/sd?/sd??*; do [ -e "$p" ] || continue; d=${p##*/}
+# Partitionen einer Platte; ohne Partitionstabelle zaehlt die ganze Platte als eine
+parts_of() { set -- "$1" /sys/block/$1/$1[0-9]*; [ -e "$2" ] || { echo $1; return; }; shift; for p; do echo ${p##*/}; done; }
+# Dateisystem, gemerkt je Geraet: sonst weckt jede Statusabfrage schlafende Platten
+fstype() { c=/tmp/fs.$1.$(cat /sys/block/${1%%[0-9]*}/diskseq 2>/dev/null)
+  [ -s $c ] || blkid /dev/$1 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p' > $c; cat $c; }
+mounted() { awk -v d=/dev/$1 '$1==d{print $2}' /proc/mounts | sed '1!G;h;$!d'; }  # letzter Einhaengepunkt zuerst
+mount_set() { n=; for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] || n="$n $e"; done; n="$n $1:$2"; cfg_set MOUNTS "${n# }"; cfg_load; }
+mount_all() { ( flock 9
+  for b in /sys/block/sd?; do [ -e "$b" ] || continue; for d in $(parts_of ${b##*/}); do
     grep -q " /mnt/$d " /proc/mounts && continue
-    t=$(blkid /dev/$d 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
-    case "$t" in ext2|ext3|ext4|vfat|exfat|xfs|btrfs) ;; *) continue;; esac
+    t=$(fstype $d); o=noatime
+    case "$t" in ext2|ext3|ext4|exfat|xfs|btrfs) ;; vfat) o=$o,utf8;; ntfs) t=ntfs3;; *) continue;; esac
     m=$(mount_mode $d); [ "$m" = off ] && continue
-    mkdir -p /mnt/$d; mount -t "$t" -o "$m",noatime /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
-  done
+    mkdir -p /mnt/$d; mount -t "$t" -o "$m",$o /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
+  done; done
   [ -n "$DATA_DEV" ] && grep -q " /mnt/$DATA_DEV " /proc/mounts && ! grep -q " /mnt/data " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
   if [ "$OPT_STORE" != nand ] && [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
-}
+) 9>/tmp/mount.lock; }
+# USB-Datentraeger im Betrieb: neue einhaengen, abgezogene aufraeumen
+hotplug_loop() { old=$(cat /proc/partitions); while sleep 5; do new=$(cat /proc/partitions); [ "$new" = "$old" ] && continue; old=$new; sleep 2; cfg_load
+  for x in $(awk '$1~/^\/dev\/sd/{print $1}' /proc/mounts | sort -u); do [ -b $x ] || { for y in $(mounted ${x##*/}); do umount -l $y; done; klog "${x##*/} entfernt"; }; done
+  mount_all; apply_spindown; pidof smbd >/dev/null || smb_apply; done; }
 
 # --- Dienste ---
 start_base_services() {
@@ -88,11 +108,10 @@ start_base_services() {
     K=/cfg/dropbear; cfg_persistent || K=/tmp/dropbear
     mkdir -p $K
     [ -f $K/host_ed25519 ] || dropbearkey -t ed25519 -f $K/host_ed25519 >/dev/null 2>&1
-    [ -f /cfg/authorized_keys ] && cp /cfg/authorized_keys /root/.ssh/authorized_keys
-    [ -f /etc/dropbear/authorized_keys ] && cat /etc/dropbear/authorized_keys >> /root/.ssh/authorized_keys
+    cat /cfg/authorized_keys /etc/dropbear/authorized_keys > /root/.ssh/authorized_keys 2>/dev/null
     pidof dropbear >/dev/null || dropbear -r $K/host_ed25519 -p 22
-  fi
-  [ "$TELNET" = 1 ] && ! pidof telnetd >/dev/null && telnetd -l /bin/sh
+  else killall dropbear 2>/dev/null; fi
+  if [ "$TELNET" != 1 ]; then killall telnetd 2>/dev/null; elif ! pidof telnetd >/dev/null; then telnetd -l /bin/sh; fi
 }
 start_web() {
   echo "E404:/www/index.html" > /etc/httpd.conf
@@ -131,12 +150,13 @@ ddns_loop() { while :; do cfg_load
   [ -n "$DDNS_URL" ] && { r=$(wget -q -T 20 -O - "$DDNS_URL" 2>&1 | head -c 200); [ "$r" != "$DDNS_LAST" ] && klog "ddns: $r"; DDNS_LAST=$r; echo "$(date '+%F %T') $r" > /tmp/ddns.status; }
   sleep $(( ${DDNS_MIN:-10} * 60 )); done; }
 
-# --- Benachrichtigung: E-Mail ueber BusyBox sendmail (SMTP mit TLS ueber Port 465 braucht ssl_client) ---
+# --- Benachrichtigung: E-Mail ueber BusyBox sendmail, Port 465 mit TLS (STARTTLS kann BusyBox nicht) ---
 notify() { # betreff text
   klog "alarm: $1"; [ "$BEEP" = 1 ] && beep_nas 200 3 &
   [ -n "$MAIL_TO" ] && [ -n "$MAIL_SMTP" ] || return 0
-  { printf 'Subject: [%s] %s\nFrom: %s\nTo: %s\n\n%s\n' "$(hostname)" "$1" "${MAIL_FROM:-$MAIL_USER}" "$MAIL_TO" "$2"; } |
-    sendmail -S "$MAIL_SMTP" ${MAIL_USER:+-au"$MAIL_USER"} ${MAIL_PASS:+-ap"$MAIL_PASS"} -f "${MAIL_FROM:-$MAIL_USER}" "$MAIL_TO" 2>/dev/null
+  msg=$(printf 'Subject: [%s] %s\nFrom: %s\nTo: %s\n\n%s\n' "$(hostname)" "$1" "${MAIL_FROM:-$MAIL_USER}" "$MAIL_TO" "$2")
+  case "$MAIL_SMTP" in *:465) set -- -H "ssl_client $MAIL_SMTP";; *) set -- -S "$MAIL_SMTP";; esac
+  printf '%s\n' "$msg" | timeout 40 sendmail "$@" ${MAIL_USER:+-au"$MAIL_USER"} ${MAIL_PASS:+-ap"$MAIL_PASS"} -f "${MAIL_FROM:-$MAIL_USER}" "$MAIL_TO" 2>/dev/null
 }
 
 # --- Temperatur: SoC-Sensor (kirkwood-thermal) oder hwmon; Warnung = rote LED blinkt + Mail, Grenze = herunterfahren ---
@@ -160,9 +180,9 @@ temp_guard() { warned=; hot=0; fanw=; sleep 120; while :; do cfg_load; t=$(temp_
 # --- Copy-Taste: USB-Datentraeger nach /mnt/data/usbcopy/DATUM kopieren ---
 usb_copy() {
   [ -f /tmp/usbcopy.run ] && return; : > /tmp/usbcopy.run; led nsa325:green:copy timer
-  src=; for p in /sys/block/sd?; do readlink -f $p | grep -q /usb && for q in $p/sd??*; do [ -e "$q" ] && src=${q##*/} && break 2; done; done
+  mount_all; src=; for p in /sys/block/sd?; do readlink -f $p | grep -q /usb && for q in $(parts_of ${p##*/}); do grep -q "^/dev/$q " /proc/mounts && src=$q && break 2; done; done
   dst=/mnt/data/usbcopy/$(date +%Y%m%d-%H%M)
-  if [ -n "$src" ] && grep -q " /mnt/data .*rw," /proc/mounts && grep -q "^/dev/$src " /proc/mounts && mkdir -p $dst && cp -a /mnt/$src/. $dst/; then
+  if [ -n "$src" ] && grep -q " /mnt/data .*rw," /proc/mounts && grep -q "^/dev/$src " /proc/mounts && mkdir -p $dst && cp -a /mnt/$src/. $dst/ && sync; then
     klog "usbcopy: $src -> $dst"; led nsa325:green:copy default-on
   else klog "usbcopy: fehlgeschlagen (USB-Platte eingehaengt? Datenplatte rw?)"; led nsa325:red:copy default-on; fi
   rm -f /tmp/usbcopy.run; sleep 10; led nsa325:green:copy none; led nsa325:red:copy none; }
@@ -196,20 +216,22 @@ beep_nas() { # dauer_ms [anzahl]
 hdd2_dev() { for b in /sys/block/sd?; do case "$(readlink -f $b)" in */ata2/*) echo ${b##*/}; return;; esac; done; }
 hdd2_power() { L=/sys/class/leds/nsa325:power:hdd2; [ -e $L ] || return 1
   if [ "$1" = off ]; then d=$(hdd2_dev)
-    if [ -n "$d" ]; then for m in $(awk -v d=/dev/$d "index(\$1,d)==1{print \$2}" /proc/mounts | sort -r); do umount "$m" || return 1; done
+    if [ -n "$d" ]; then for m in $(awk -v d=/dev/$d 'index($1,d)==1{print $2}' /proc/mounts | sed '1!G;h;$!d'); do umount "$m" || return 1; done
       sync; echo 1 > /sys/block/$d/device/delete; sleep 2; fi
     echo 0 > $L/brightness; klog "Platte 2: Strom aus"
   else echo 1 > $L/brightness; sleep 10; for h in /sys/class/scsi_host/host*/scan; do echo "- - -" > $h; done; sleep 5; mount_all; klog "Platte 2: Strom an"; fi; }
 # Jumbo Frames: MTU setzen, bei Verbindungsverlust zum Router sofort zurueck auf 1500
 apply_mtu() { m=${MTU:-1500}; ip link set eth0 mtu $m || return 1; [ "$m" = 1500 ] && return
-  gw=$(ip route | awk "/^default/{print \$3; exit}"); sleep 3
+  i=0; while [ $i -lt 15 ]; do sleep 2; gw=$(ip route | awk "/^default/{print \$3; exit}"); [ -n "$gw" ] && break; i=$((i+1)); done
   [ -z "$gw" ] || ping -c 3 -W 2 "$gw" >/dev/null 2>&1 || { ip link set eth0 mtu 1500; cfg_set MTU 1500; klog "MTU $m: Router nicht erreichbar, zurueck auf 1500"; }; }
 
 # --- Zeitplan: SCHEDULE="Mo-Fr 01:00 off; ..." -> crond; Einschalten braucht RTC-Wecker (rtcwake), sonst nur Aus ---
 apply_schedule() { mkdir -p /var/spool/cron/crontabs; : > /var/spool/cron/crontabs/root
-  [ -n "$SCHED_OFF" ] && echo "${SCHED_OFF#*:} ${SCHED_OFF%%:*} * * ${SCHED_DAYS:-*} . /lib/nsa325.sh; cfg_load; notify "Zeitplan: ausschalten" ""; nas_poweroff" >> /var/spool/cron/crontabs/root
+  [ -n "$SCHED_OFF" ] && echo "${SCHED_OFF#*:} ${SCHED_OFF%%:*} * * ${SCHED_DAYS:-*} . /lib/nsa325.sh; cfg_load; notify 'Zeitplan: ausschalten' ''; nas_poweroff" >> /var/spool/cron/crontabs/root
   [ -n "$MIRROR_TIME" ] && [ -n "$PEER_HOST" ] && echo "${MIRROR_TIME#*:} ${MIRROR_TIME%%:*} * * * . /lib/nsa325.sh; cfg_load; mirror_push" >> /var/spool/cron/crontabs/root
   echo "0 4 * * * . /lib/nsa325.sh; cfg_load; smart_check" >> /var/spool/cron/crontabs/root
+  echo "30 4 * * * . /lib/nsa325.sh; cfg_load; ntp_sync" >> /var/spool/cron/crontabs/root
+  [ "$ADBLOCK" = 1 ] && echo "45 4 * * 1 . /lib/nsa325.sh; cfg_load; ad_update" >> /var/spool/cron/crontabs/root
   echo "* * * * * . /lib/nsa325.sh; cfg_load; ups_check" >> /var/spool/cron/crontabs/root
   killall crond 2>/dev/null; crond -c /var/spool/cron/crontabs; }
 # --- Verbund: zwei Geraete mit gemeinsamem Schluessel (CLUSTER_KEY), Steuerung ueber die API ---
@@ -222,9 +244,18 @@ peer_call() { # aktion [weitere=post&daten]
 DL=/mnt/data/downloads
 dl_start() { # url [dateiname]
   grep -q " /mnt/data .*rw," /proc/mounts || return 1; mkdir -p $DL/.q
-  id=$(date +%s)$$; n=$(basename "${2:-${1%%\?*}}" | tr -cd "A-Za-z0-9._ ()+-"); [ -n "$n" ] || n=download.$id
-  printf '%s\n%s\n' "$1" "$n" > $DL/.q/$id
-  ( cd $DL && if wget -c -q -T 30 -O "$n" "$1" 2>/dev/null; then echo ok; else echo fehler; fi > $DL/.q/$id.st ) >/dev/null 2>&1 & }
+  id=$(date +%s)$$; url=$1; n=$(basename "${2:-${1%%\?*}}" | tr -cd "A-Za-z0-9._ ()+-"); [ -n "$n" ] || n=download.$id
+  # gleicher Name, andere Adresse: umbenennen, sonst haengt wget -c an eine fremde Datei an
+  same=; used=; [ -e "$DL/$n" ] && used=1
+  for q in $(dl_ids); do { read u; read x; } < $DL/.q/$q; [ "$x" = "$n" ] || continue; used=1
+    [ "$u" = "$url" ] && { same=1; [ -f $DL/.q/$q.st ] || return 0; }; done
+  [ -n "$used" ] && [ -z "$same" ] && n=$id-$n
+  printf '%s\n%s\n' "$url" "$n" > $DL/.q/$id; dl_run $id; }
+dl_ids() { ls $DL/.q 2>/dev/null | grep -E '^[0-9]+$'; }
+dl_run() { { read u; read n; } < $DL/.q/$1
+  ( cd $DL && if wget -c -q -T 30 -O "$n" "$u" 2>/dev/null; then echo ok; else echo fehler; fi > $DL/.q/$1.st ) >/dev/null 2>&1 & }
+dl_resume() { for q in $(dl_ids); do [ -f $DL/.q/$q.st ] || dl_run $q; done; }  # nach einem Neustart
+dl_clear() { for q in $(dl_ids); do [ -f $DL/.q/$q.st ] && rm -f $DL/.q/$q $DL/.q/$q.st; done; }
 dl_list() { for q in $DL/.q/[0-9]*; do [ -f "$q" ] || continue; case $q in *.st) continue;; esac
   { read u; read n; } < $q; st=$(cat $q.st 2>/dev/null || echo laeuft); sz=$(ls -l "$DL/$n" 2>/dev/null | awk '{print $5}')
   printf '{"id":"%s","name":"%s","url":"%s","state":"%s","size":"%s"},' "${q##*/}" "$(js "$n")" "$(js "$u")" "$st" "${sz:-0}"; done; }
@@ -278,3 +309,31 @@ C
   printf '%s\n%s\n' "$WEB_PASS" "$WEB_PASS" | smbpasswd -a -s admin >/dev/null 2>&1
   if pidof smbd >/dev/null; then killall -HUP smbd; else smbd -D; nmbd -D; fi
   command -v wsdd2 >/dev/null && ! pidof wsdd2 >/dev/null && wsdd2 -d -N "$(echo "$HOSTNAME" | cut -c1-15)" 2>/dev/null; }
+# --- WireGuard-Fernzugriff auf das NAS (10.77.0.1), Werkzeug wg aus Entware ---
+# shortcut: nur das NAS selbst, nicht das ganze Heimnetz; dafuer braeuchte der Kernel Netfilter/NAT
+WGD=/cfg/wg
+wg_apply() { [ "$WG" = 1 ] && command -v wg >/dev/null || { ip link del wg0 2>/dev/null; return 0; }
+  mkdir -p $WGD/peers; chmod 700 $WGD; [ -s $WGD/key ] || ( umask 077; wg genkey > $WGD/key )
+  [ -e /sys/class/net/wg0 ] || { ip link add wg0 type wireguard && ip addr add 10.77.0.1/24 dev wg0 && ip link set wg0 up; } || return 1
+  { printf '[Interface]\nPrivateKey = %s\nListenPort = %s\n' "$(cat $WGD/key)" "$WG_PORT"
+    for p in $WGD/peers/*; do [ -f "$p" ] || continue; read pub psk a < $p; printf '[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s/32\n' $pub $psk $a; done; } > /tmp/wg.conf
+  chmod 600 /tmp/wg.conf; wg syncconf wg0 /tmp/wg.conf; r=$?; rm -f /tmp/wg.conf; return $r; }
+wg_add() { # name -> Client-Konfiguration (der private Schluessel wird nicht gespeichert)
+  i=2; while grep -qs " 10.77.0.$i$" $WGD/peers/*; do i=$((i+1)); done; [ $i -le 254 ] || return 1
+  k=$(wg genkey); psk=$(wg genpsk); ( umask 077; echo "$(echo $k | wg pubkey) $psk 10.77.0.$i" > $WGD/peers/$1 ); sync; wg_apply || return 1
+  printf '[Interface]\nPrivateKey = %s\nAddress = 10.77.0.%s/32\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s:%s\nAllowedIPs = 10.77.0.1/32\nPersistentKeepalive = 25\n' $k $i "$(wg pubkey < $WGD/key)" $psk "$WG_HOST" "$WG_PORT"; }
+# --- Werbeblocker: dnsmasq aus Entware als DNS-Server, Sperrliste im RAM ---
+ADH=/tmp/ads.hosts
+ad_update() { command -v dnsmasq >/dev/null || return 0
+  wget -q -T 30 -O $ADH.dl "$AD_LIST" 2>/dev/null
+  # server=/name/ beantwortet alle Anfragetypen (auch IPv6) samt Unterdomains mit "gibt es nicht", "#" = normal aufloesen
+  awk -v a=" $AD_ALLOW " '($1=="0.0.0.0"||$1=="127.0.0.1")&&$2~/^[A-Za-z0-9_.-]+\.[A-Za-z]/&&!index(a," "$2" "){print "server=/"$2"/"}' $ADH.dl > $ADH.new; rm -f $ADH.dl
+  [ $(wc -l < $ADH.new) -gt 100 ] && for x in $AD_ALLOW; do echo "server=/$x/#" >> $ADH.new; done
+  [ $(wc -l < $ADH.new) -gt 100 ] || { rm -f $ADH.new; klog "werbeblocker: Sperrliste nicht ladbar, alte bleibt"; return 1; }
+  mv $ADH.new $ADH; killall -HUP dnsmasq 2>/dev/null; klog "werbeblocker: $(wc -l < $ADH) Adressen gesperrt"; }
+ad_apply() { command -v dnsmasq >/dev/null || return 0; chmod -x /opt/etc/init.d/S*dnsmasq 2>/dev/null; killall dnsmasq 2>/dev/null
+  [ "$ADBLOCK" = 1 ] || { rm -f $ADH; return 0; }
+  up=$AD_DNS; i=0; while [ -z "$up" ] && [ $i -lt 30 ]; do up=$(ip route | awk '/^default/{print $3; exit}'); [ -n "$up" ] || sleep 1; i=$((i+1)); done
+  # erst starten, dann Liste laden: das NAS kann selbst sein DNS-Server sein. Fester Upstream statt resolv.conf gegen Schleifen
+  touch $ADH; sleep 1; dnsmasq -C /dev/null -u root -x /tmp/dnsmasq.pid --no-hosts --servers-file=$ADH --no-resolv --server="$up" --local-service --domain-needed --cache-size=2000 || return 1
+  ( ad_update ) >/dev/null 2>&1 & }

@@ -71,12 +71,13 @@ class Telnet:
     def send(self, line): self.s.sendall((line + '\n').encode())
 
     def run(self, cmd, sec=60):
-        m = f'__E{int(time.time() * 1000)}__'
-        self.send(f'{cmd}; echo {m}')
-        o = self.read(sec, m + '\r')
-        if m + '\r' not in o:
+        # Marken mit '' im Befehl: das Echo der Eingabe (auch umgebrochen) enthaelt sie so nie
+        n = int(time.time() * 1000)
+        self.send(f"echo __S''{n}; {cmd}; echo __E''{n}")
+        o = self.read(sec, f'__E{n}\r')
+        if f'__S{n}\r' not in o or f'__E{n}\r' not in o:
             fail(f'Keine Antwort auf: {cmd}')
-        return o.split(f'echo {m}', 1)[-1].replace(m, '')
+        return o.split(f'__S{n}\r', 1)[1].split(f'__E{n}\r', 1)[0]
 
     def login(self, pw):
         if 'login:' not in self.read(8, 'login:'): fail('Kein Login-Prompt per Telnet')

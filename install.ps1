@@ -30,8 +30,10 @@ function Tn-Read([int]$ms, [string]$until) {
     } else { Start-Sleep -Milliseconds 30 } }
   $buf.ToString() }
 function Tn-Send($s) { $d = [Text.Encoding]::ASCII.GetBytes("$s`n"); $script:S.Write($d, 0, $d.Length) }
-function Tn-Run($cmd, [int]$sec = 60) { $m = "__E$([Environment]::TickCount)__"; Tn-Send "$cmd; echo $m"; $o = Tn-Read ($sec * 1000) "$m`r"; if (-not $o.Contains($m)) { Fail "Keine Antwort auf: $cmd" }
-  ($o -split [regex]::Escape("echo $m"), 2)[-1] -replace [regex]::Escape($m), '' }
+function Tn-Run($cmd, [int]$sec = 60) { # Marken mit '' im Befehl: das Echo der Eingabe (auch umgebrochen) enthaelt sie so nie
+  $n = [Environment]::TickCount; Tn-Send "echo __S''$n; $cmd; echo __E''$n"; $o = Tn-Read ($sec * 1000) "__E$n`r"
+  $a = $o.IndexOf("__S$n`r"); $e = $o.LastIndexOf("__E$n`r"); if ($a -lt 0 -or $e -lt $a) { Fail "Keine Antwort auf: $cmd" }
+  $a += "__S$n`r".Length; $o.Substring($a, $e - $a) }
 function Tn-Login($nas, $pass) {
   $script:T = New-Object Net.Sockets.TcpClient($nas, 23); $script:S = $script:T.GetStream()
   $o = Tn-Read 8000 'login:'; if (-not $o.Contains('login:')) { Fail 'Kein Login-Prompt per Telnet' }
@@ -92,9 +94,9 @@ Say "Sichere NAND-Bereiche mtd0-4 nach $work ..."
 Add-Type -TypeDefinition 'public static class Hx { public static byte[] P(string s){ var o=new System.Collections.Generic.List<byte>(s.Length/2); int h=-1; foreach(char c in s){ int v = c>=48&&c<=57?c-48 : c>=97&&c<=102?c-87 : -1; if(v<0) continue; if(h<0) h=v; else { o.Add((byte)(h*16+v)); h=-1; } } return o.ToArray(); } }' -ErrorAction SilentlyContinue
 foreach ($i in 0..4) {
   $hex = Tn-Run "od -An -v -tx1 /dev/mtd$i" 600; $bytes = [Hx]::P($hex)
-  $want = (Tn-Run "dd if=/dev/mtd$i 2>/dev/null | md5sum").Trim().Split(' ')[0]
+  $md5 = (Tn-Run "dd if=/dev/mtd$i 2>/dev/null | md5sum").Trim().Split(' ')[0]
   $got = -join ([Security.Cryptography.MD5]::Create().ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
-  if ($got -ne $want) { Fail "Backup mtd$i fehlerhaft" }
+  if ($got -ne $md5) { Fail "Backup mtd$i fehlerhaft" }
   [IO.File]::WriteAllBytes((Join-Path $work "mtd$i.bin"), $bytes); Say "  mtd$i ok ($($bytes.Length) Byte)" Green }
 (Tn-Run 'fw_printenv') | Set-Content (Join-Path $work 'env-before.txt')
 Say 'Backup fertig. mtd4 enthaelt Schluessel und Zugangsdaten: nicht weitergeben.' Yellow

@@ -21,6 +21,10 @@ cat <<'EOF'
 -e QFMT_V2
 -e VFAT_FS
 -e EXFAT_FS
+-e NTFS3_FS
+-d WLAN
+-d WIRELESS
+-d SOUND
 -e FUSE_FS
 -e ATA
 -e SATA_MV

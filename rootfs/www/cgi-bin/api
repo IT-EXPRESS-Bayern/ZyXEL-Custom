@@ -62,8 +62,8 @@ status)
   disks=; for b in /sys/block/sd?; do [ -e "$b" ] || continue; d=${b##*/}
     sz=$(( $(rd $b/size) / 2048 )); mdl=$(rd $b/device/model | sed 's/ *$//')
     st=active; hdparm -C /dev/$d 2>/dev/null | grep -q standby && st=standby
-    parts=; for p in $b/${d}[0-9]*; do [ -e "$p" ] || continue; pn=${p##*/}
-      psz=$(( $(rd $p/size) / 2048 )); typ=$(blkid /dev/$pn 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+    parts=; for pn in $(parts_of $d); do p=$b; [ $pn = $d ] || p=$b/$pn
+      psz=$(( $(rd $p/size) / 2048 )); typ=$(fstype $pn)
       mp=$(awk -v d=/dev/$pn '$1==d{print $2; exit}' /proc/mounts); mo=$(awk -v d=/dev/$pn '$1==d{split($4,o,",");print o[1]; exit}' /proc/mounts)
       used=; total=; [ -n "$mp" ] && set -- $(df -k "$mp" | awk 'NR==2{print $2, $3}') && total=$1 && used=$2
       parts="$parts{\"name\":\"$pn\",\"mb\":$psz,\"type\":\"$(js "$typ")\",\"mount\":\"$(js "$mp")\",\"mode\":\"$mo\",\"cfgmode\":\"$(mount_mode $pn)\",\"kb_total\":\"$total\",\"kb_used\":\"$used\"},"
@@ -76,34 +76,38 @@ status)
   out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"smb\":$(pidof smbd >/dev/null && echo true || echo false),\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"mac_hw\":\"$(fw_printenv -n ethaddr 2>/dev/null)\",\"mac_cfg\":\"$MAC\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
 
 config)
-  o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do eval v=\$$k; o="$o\"$k\":\"$(js "$v")\","; done
-  out "{${o%,}}" ;;
+  o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do
+    case $k in *_PASS|CLUSTER_KEY|ARIA_SECRET) continue;; esac  # Geheimnisse nie ausliefern
+    eval v=\$$k; o="$o\"$k\":\"$(js "$v")\","; done
+  out "{$o\"PW_DEFAULT\":$([ "$WEB_PASS" = 1234 ] && echo true || echo false)}" ;;
 
 config_set)
   bad=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do
     [ "$k" = MAC ] && continue  # nur ueber mac_set mit doppelter Bestaetigung
     printf '%s' "$BODY" | tr '&' '\n' | grep -q "^$k=" || continue
-    cfg_set "$k" "$(P $k)" || bad="$bad $k"; done
-  [ -n "$bad" ] && err "Ungueltige Zeichen in:$bad"
-  cfg_load; apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; smb_apply; ( apply_mtu ) >/dev/null 2>&1 &
+    v=$(P $k); case $k in *_PASS) [ -n "$v" ] || continue;; esac  # leer = unveraendert
+    cfg_set "$k" "$v" || { bad="$bad $k"; continue; }
+    [ $k = WEB_PASS ] && find $SD -name 's.*' ! -name "s.$sid" -delete; done  # andere Sitzungen abmelden
+  cfg_load; case "$BODY" in *ADBLOCK=*|*AD_*=*) ( ad_apply ) >/dev/null 2>&1 &;; esac; case "$BODY" in *WG=*|*WG_*=*) wg_apply;; esac
+  apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; smb_apply; ( apply_mtu ) >/dev/null 2>&1 &
+  [ -n "$bad" ] && err "Nicht gespeichert, ungueltiger Wert:$bad"
   msg="Gespeichert"; cfg_persistent || msg="Gespeichert, aber nur im RAM: Einstellungsspeicher unter System einrichten"
-  ok "$msg. Netzwerk-, Port- und Passwortaenderungen gelten nach Neustart." ;;
+  ok "$msg. Name, Netzwerk und Port gelten nach Neustart." ;;
 
 cfg_format)
   [ "$(P confirm)" = yes ] || err "Bestaetigung fehlt"
   cfg_format && ok "Einstellungsspeicher auf NAND eingerichtet" || err "Einrichten fehlgeschlagen" ;;
 
 mount)
-  dv=$(P dev); m=$(P mode); case "$dv" in sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  dv=$(P dev); m=$(P mode); case "$dv" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
   case "$m" in ro|rw|off) ;; *) err "Ungueltiger Modus";; esac
-  n=; for e in $MOUNTS; do [ "${e%%:*}" = "$dv" ] || n="$n $e"; done; n="${n# } $dv:$m"; cfg_set MOUNTS "${n# }"
-  cfg_load; busy=
+  mount_set $dv $m; busy=
   # schon im gewuenschten Zustand: nichts aushaengen (z. B. wenn /opt auf der Platte liegt)
   [ "$(awk -v p=/mnt/$dv '$2==p{split($4,o,",");print o[1]}' /proc/mounts)" = "$m" ] && { [ "$dv" != "$DATA_DEV" ] || grep -q "^/dev/$dv /mnt/data " /proc/mounts; } && ok "$dv: $m"
   # neue Datenplatte: alte Bindung von /mnt/data loesen
   [ "$dv" = "$DATA_DEV" ] && ! grep -q "^/dev/$dv /mnt/data " /proc/mounts && umount /mnt/data 2>/dev/null
   # alle Einhaengepunkte (auch /mnt/data) in umgekehrter Reihenfolge loesen, dann neu einhaengen
-  for mp in $(awk -v d=/dev/$dv '$1==d{print $2}' /proc/mounts | sed '1!G;h;$!d'); do umount "$mp" 2>/dev/null || busy=1; done
+  for mp in $(mounted $dv); do umount "$mp" 2>/dev/null || busy=1; done
   mount_all; [ "$dv" = "$DATA_DEV" ] && smb_apply
   [ -n "$busy" ] && ok "$dv: $m gespeichert, Partition ist in Benutzung: gilt nach Neustart"
   ok "$dv: $m" ;;
@@ -115,13 +119,17 @@ mac_set)
   cfg_set MAC "$m"; klog "MAC-Einstellung: ${m:-Hardware-Adresse}"
   ok "MAC-Adresse ${m:-der Hardware} gilt nach dem naechsten Neustart" ;;
 
-data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Fehler" ;;
+data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Ungueltiges Geraet" ;;
 
 mkfs)
   d=$(P dev); [ "$(P confirm)" = "$d" ] || err "Bestaetigung fehlt"
-  case "$d" in sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
-  grep -q "^/dev/$d " /proc/mounts && { umount /dev/$d || err "Partition ist in Benutzung"; }
-  r=$(mke2fs -F -t ext4 -L "$(P label)" /dev/$d 2>&1) && ok "$d formatiert (ext4)" || err "$r" ;;
+  case "$d" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  parts_of ${d%%[0-9]*} | grep -qx $d || err "$d gibt es nicht oder die Platte hat Partitionen"
+  [ "$d" = "$DATA_DEV" ] && killall smbd nmbd 2>/dev/null && sleep 1
+  for mp in $(mounted $d); do umount "$mp" 2>/dev/null; done
+  [ -z "$(mounted $d)" ] || { mount_all; smb_apply; err "Partition ist in Benutzung, nichts geloescht"; }
+  r=$(mke2fs -q -F -t ext4 -m 0 -L "$(P label)" /dev/$d 2>&1); rc=$?; rm -f /tmp/fs.$d.*
+  [ $rc = 0 ] && mount_set $d rw; mount_all; smb_apply; [ $rc = 0 ] && ok "$d formatiert (ext4) und beschreibbar eingehaengt" || err "$r" ;;
 
 spindown_now) for x in /dev/sd?; do hdparm -y $x >/dev/null 2>&1; done; ok "Platten schlafen" ;;
 
@@ -187,7 +195,8 @@ flash)
 
 exec)
   c=$(P cmd); w=$(P cwd); [ -d "$w" ] || w=/
-  r=$(cd "$w" && timeout 60 sh -c "$c; echo; echo \"@@CWD@@\$(pwd)\"" 2>&1 </dev/null)
+  r=$(cd "$w" && timeout 60 sh -c "$c
+echo; echo \"@@CWD@@\$(pwd)\"" 2>&1 </dev/null)
   nw=$(printf '%s\n' "$r" | sed -n 's/^@@CWD@@//p' | tail -1); [ -n "$nw" ] || nw=$w
   r=$(printf '%s\n' "$r" | grep -v '^@@CWD@@')
   out "{\"ok\":true,\"out\":\"$(js "$r")\",\"cwd\":\"$(js "$nw")\"}" ;;
@@ -222,7 +231,7 @@ svc)
 sshkey)
   k=$(P key); case "$k" in ssh-*|ecdsa-*) ;; *) err "Kein gueltiger oeffentlicher Schluessel";; esac
   cfg_persistent || err "Erst den Einstellungsspeicher einrichten"
-  printf '%s\n' "$k" >> /cfg/authorized_keys; mkdir -p /root/.ssh; cp /cfg/authorized_keys /root/.ssh/authorized_keys; ok "Schluessel hinzugefuegt" ;;
+  printf '%s\n' "$k" >> /cfg/authorized_keys; start_base_services; ok "Schluessel hinzugefuegt" ;;
 
 backup)
   printf 'Content-Type: application/gzip\r\nContent-Disposition: attachment; filename="%s-einstellungen-%s.tgz"\r\n\r\n' "$(hostname)" "$(date +%Y%m%d)"
@@ -232,7 +241,7 @@ restore)
   rm -f /tmp/restore.tgz; head -c "${CONTENT_LENGTH:-0}" > /tmp/restore.tgz
   tar tzf /tmp/restore.tgz 2>/dev/null | grep -q 'nsa325.conf$' || { rm -f /tmp/restore.tgz; err "Keine gueltige Sicherung"; }
   tar tzf /tmp/restore.tgz | grep -qE '(^/|\.\./)' && { rm -f /tmp/restore.tgz; err "Ungueltige Pfade in der Sicherung"; }
-  tar xzf /tmp/restore.tgz -C /cfg && sync; rm -f /tmp/restore.tgz; ok "Wiederhergestellt. Gilt nach Neustart." ;;
+  tar xzf /tmp/restore.tgz -C /cfg; rc=$?; sync; rm -f /tmp/restore.tgz; [ $rc = 0 ] || err "Entpacken fehlgeschlagen"; ok "Wiederhergestellt. Gilt nach Neustart." ;;
 
 mail_test) cfg_load; [ -n "$MAIL_TO" ] || err "Empfaenger fehlt"; notify "Testnachricht" "E-Mail-Benachrichtigung funktioniert." && ok "Testmail an $MAIL_TO gesendet" || err "Versand fehlgeschlagen" ;;
 usbcopy) ( usb_copy ) >/dev/null 2>&1 & ok "USB-Kopie gestartet" ;;
@@ -250,8 +259,24 @@ cluster)
 dl_add)
   url=$(P url); case "$url" in http://*|https://*|ftp://*) ;; *) err "Nur http(s)/ftp";; esac
   [ "$(P split)" = 0 ] && DL_SPLIT=0; w=$(dl_route "$url") && ok "Download gestartet ($w)" || err "Datenplatte nicht beschreibbar" ;;
+dl_clear) dl_clear; ok "Liste aufgeraeumt" ;;
 aria_secret) k=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); cfg_set ARIA_SECRET "$k"; out "{\"ok\":true,\"secret\":\"$k\"}" ;;
-aria_info) out "{\"ok\":true,\"secret\":\"$ARIA_SECRET\"}" ;;mirror_now) ( mirror_push ) >/dev/null 2>&1 & ok "Spiegelung gestartet" ;;
+aria_info) out "{\"ok\":true,\"secret\":\"$ARIA_SECRET\"}" ;;
+mirror_now) ( mirror_push ) >/dev/null 2>&1 & ok "Spiegelung gestartet" ;;
+
+wg_info) pk=; command -v wg >/dev/null && pk=$(wg show wg0 latest-handshakes 2>/dev/null); pl=
+  for p in $WGD/peers/*; do [ -f "$p" ] || continue; read pub psk a < $p; t=$(printf '%s\n' "$pk" | awk -v k="$pub" '$1==k{print $2}')
+    pl="$pl{\"name\":\"${p##*/}\",\"ip\":\"$a\",\"seen\":${t:-0}},"; done
+  out "{\"ok\":true,\"tool\":$(command -v wg >/dev/null && echo true || echo false),\"up\":$([ -e /sys/class/net/wg0 ] && echo true || echo false),\"now\":$(date +%s),\"peers\":[${pl%,}],\"ad_tool\":$(command -v dnsmasq >/dev/null && echo true || echo false),\"ad_up\":$(pidof dnsmasq >/dev/null && echo true || echo false),\"ad_n\":$(cat $ADH 2>/dev/null | wc -l)}" ;;
+tool_install)
+  [ -x /opt/bin/opkg ] || err "Paketverwaltung nicht eingerichtet"
+  case "$(P t)" in wg) pn="wireguard-tools qrencode"; c=wg;; ad) pn=dnsmasq-full; c=dnsmasq;; *) err "Unbekannt";; esac
+  r=$(opkg update 2>&1; opkg install --force-space $pn 2>&1); command -v $c >/dev/null || err "$(printf '%s' "$r" | tail -3)"
+  [ $c = dnsmasq ] && { chmod -x /opt/etc/init.d/S*dnsmasq; [ "$ADBLOCK" = 1 ] || killall dnsmasq; } 2>/dev/null; ok "Installiert" ;;
+wg_add) n=$(P name); case "$n" in *[!A-Za-z0-9_-]*|"") err "Name: nur Buchstaben, Ziffern, - und _";; esac
+  [ -f $WGD/peers/$n ] && err "Name schon vergeben"; [ -n "$WG_HOST" ] && [ -e /sys/class/net/wg0 ] || err "Erst einschalten und die Adresse von aussen speichern"
+  c=$(wg_add $n) || err "Anlegen fehlgeschlagen"; out "{\"ok\":true,\"conf\":\"$(js "$c")\",\"svg\":\"$(js "$(printf '%s' "$c" | qrencode -t SVG -m 2 -o - 2>/dev/null | sed -n '/<svg/,$p')")\"}" ;;
+wg_del) n=$(P name); case "$n" in *[!A-Za-z0-9_-]*|"") err "Ungueltig";; esac; rm -f $WGD/peers/$n; sync; wg_apply; ok "$n entfernt" ;;
 
 *) err "Unbekannte Aktion" ;;
 esac

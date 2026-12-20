@@ -7,6 +7,7 @@ KVER=${KVER:-7.4-rc7}
 BB_VER=${BB_VER:-1.37.0}
 DB_VER=${DB_VER:-2025.88}
 UB_VER=${UB_VER:-2025.10}
+E2_VER=${E2_VER:-1.47.3}
 BUILD=${BUILD:-local}
 CROSS=${CROSS:-arm-linux-gnueabi-}
 J=$(nproc)
@@ -46,6 +47,13 @@ fetch https://github.com/u-boot/u-boot/archive/refs/tags/v$UB_VER.tar.gz ub.tar.
   make -s tools-only_defconfig
   make -s -j"$J" CROSS_COMPILE=$CROSS envtools HOSTLDFLAGS=-static )
 
+# --- mke2fs fuer ext4 (BusyBox kann nur ext2) ---
+fetch https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2_VER/e2fsprogs-$E2_VER.tar.xz e2.tar.xz
+[ -d e2fsprogs-$E2_VER ] || tar xJf e2.tar.xz
+( cd e2fsprogs-$E2_VER
+  [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-nls --disable-uuidd --disable-fuse2fs --disable-debugfs --disable-imager --disable-resizer --disable-defrag --without-libarchive CFLAGS=-Os LDFLAGS=-static
+  make -s -j"$J" libs; make -s -C misc mke2fs; ${CROSS}strip misc/mke2fs )
+
 # --- Root-Dateisystem ---
 rm -rf "$R"; cp -a "$TOP/rootfs" "$R"
 # Git speichert keine leeren Ordner: Einhaengepunkte hier anlegen
@@ -54,9 +62,10 @@ make -s -C busybox-$BB_VER CROSS_COMPILE=$CROSS CONFIG_PREFIX="$R" install
 install -m755 dropbear-$DB_VER/dropbearmulti "$R/bin/dropbearmulti"
 for p in dropbear dbclient dropbearkey scp ssh; do ln -sf dropbearmulti "$R/bin/$p"; done
 install -m755 u-boot-$UB_VER/tools/env/fw_printenv "$R/bin/fw_printenv"; ln -sf fw_printenv "$R/bin/fw_setenv"
+rm -f "$R/sbin/mke2fs"; install -m755 e2fsprogs-$E2_VER/misc/mke2fs "$R/sbin/mke2fs"
 chmod 755 "$R/init" "$R/etc/rc.sh" "$R/etc/rc.shutdown" "$R/etc/udhcpc.sh" "$R"/www/cgi-bin/*
 echo "$BUILD" > "$R/etc/zy-build"
-for b in busybox dropbearmulti fw_printenv; do file -L "$R/bin/$b" | grep -q 'statically linked' || { echo "$b ist nicht statisch gelinkt" >&2; exit 1; }; done
+for b in bin/busybox bin/dropbearmulti bin/fw_printenv sbin/mke2fs; do file -L "$R/$b" | grep -q 'statically linked' || { echo "$b ist nicht statisch gelinkt" >&2; exit 1; }; done
 cat > "$W/initramfs.list" <<EOF
 dir /dev 755 0 0
 nod /dev/console 600 0 0 c 5 1
@@ -101,7 +110,7 @@ make -s ARCH=arm CROSS_COMPILE=$CROSS olddefconfig
 make -s -j"$J" ARCH=arm CROSS_COMPILE=$CROSS zImage marvell/kirkwood-nsa325.dtb
 D=arch/arm/boot/dts/marvell/kirkwood-nsa325.dtb
 scripts/dtc/dtc -q -I dtb -O dts "$D" | grep -q "nsa325:power:hdd2" || { echo "Device-Tree-Erweiterung fehlt" >&2; exit 1; }
-for o in PWM_GPIO I2C_CHARDEV QUOTA CRYPTO_USER_API_HASH; do grep -q "^CONFIG_$o=y" .config || { echo "CONFIG_$o fehlt" >&2; exit 1; }; done
+for o in NTFS3_FS WIREGUARD PWM_GPIO I2C_CHARDEV QUOTA CRYPTO_USER_API_HASH; do grep -q "^CONFIG_$o=y" .config || { echo "CONFIG_$o fehlt" >&2; exit 1; }; done
 cat arch/arm/boot/zImage "$D" > "$W/zImage.dtb"
 cp .config "$OUT/kernel.config"
 
