@@ -117,6 +117,8 @@ sh "$TOP/kernel-options.sh" | while read -r o; do scripts/config $o; done
 scripts/config --set-str INITRAMFS_SOURCE "$R $W/initramfs.list"
 # Dateien gehoeren im Image root: Dropbear verweigert sonst den Schluessel in /root/.ssh
 scripts/config --set-val INITRAMFS_ROOT_UID $(id -u) --set-val INITRAMFS_ROOT_GID $(id -g)
+# einmal XZ ueber alles statt zweimal gzip, sonst wird der Slot (10 MB) zu knapp
+scripts/config -d KERNEL_GZIP -e KERNEL_XZ -d INITRAMFS_COMPRESSION_GZIP -e INITRAMFS_COMPRESSION_NONE
 make -s ARCH=arm CROSS_COMPILE=$CROSS olddefconfig
 make -s -j"$J" ARCH=arm CROSS_COMPILE=$CROSS zImage marvell/kirkwood-nsa325.dtb
 D=arch/arm/boot/dts/marvell/kirkwood-nsa325.dtb
