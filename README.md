@@ -40,15 +40,16 @@ Leerlauf rund 20 MB RAM und hat eine Last von etwa 0,02.
 | **Freigabe** | Datenplatte als Netzlaufwerk für Windows, macOS und Linux (Samba, SMB2/3), sichtbar in der Netzwerkumgebung |
 | **Übersicht** | Geräteansicht mit Live-LEDs, Zustandsbewertung, Last/RAM/Netz als Live-Diagramme, Ereignisse |
 | **Speicher** | Partitionen ro/rw/aus, Datenplatte wählen, leere Platten und Partitionen mit ext4 formatieren, Spindown |
+| **Sicherung** | Täglich auf eine zweite oder USB-Platte, nur neue und geänderte Dateien, ältere Versionen bleiben erhalten |
 | **USB** | Datenträger werden beim Einstecken eingehängt (ext4, FAT, exFAT, NTFS), standardmäßig nur lesend |
 | **Fernzugriff** | WireGuard mit QR-Code für Handy und Laptop, Zugriff auf das NAS selbst |
 | **Werbeblocker** | NAS als DNS-Server, der Werbung und Tracker für das ganze Heimnetz sperrt |
 | **Netzwerk** | DHCP oder statisch, NTP, Zeitzone, DynDNS (DuckDNS, dynv6, ipv64 …) |
-| **Zugang** | Web-Login mit Challenge-Response, SSH (Dropbear, nur Schlüssel), Telnet abschaltbar |
-| **Dienste** | Entware (ARMv5): DLNA, rsync, BitTorrent und mehr per Klick |
+| **Zugang** | Web-Login mit Challenge-Response, Sperre nach Fehlversuchen, SSH (Dropbear, nur Schlüssel) |
+| **Dienste** | Entware (ARMv5): DLNA, SMART, BitTorrent und mehr per Klick |
 | **Hardware** | CPU-Governor, LEDs, Tasten (Power, Reset, Copy), Temperaturschutz |
 | **Copy-Taste** | USB-Datenträger per Knopfdruck auf die Datenplatte kopieren |
-| **Überwachung** | E-Mail-Alarme, SMART, USV (NUT), Zeitplan, Wake-on-LAN |
+| **Überwachung** | E-Mail-Alarme, SMART und defekte Sektoren, volle Platten, Dateisystem-Prüfung beim Start, USV (NUT), Zeitplan, Wake-on-LAN |
 | **System** | Zwei Kernel-Slots, Update per Klick von GitHub, Upload, Adresse oder Installer |
 | **Einstellungen** | Dauerhaft als UBIFS im NAND, Sicherung und Wiederherstellung als Datei |
 | **Verbund** | Zwei Geräte koppeln: Downloads verteilen, Daten spiegeln |
@@ -142,7 +143,7 @@ flash_eraseall -q /dev/mtd5 && nandwrite -p /dev/mtd5 /tmp/uImage
 Beim ersten Aufruf der Weboberfläche führt ein Assistent durch die Einrichtung:
 
 1. **Gerätename:** So erscheint das NAS im Netzwerk.
-2. **Zugang:** Eigenes Passwort statt 1234. Telnet ist danach aus, außer man lässt es bewusst an.
+2. **Zugang:** Eigenes Passwort statt 1234, dieser Schritt ist Pflicht. Telnet ist ab Werk aus.
 3. **Speicher:** Einstellungsspeicher im internen Flash anlegen, Datenplatte wählen und beschreibbar machen.
 4. **Netzwerkfreigabe:** Installiert Samba (rund 25 MB, braucht Internet) in den internen Speicher und gibt die
    Datenplatte frei.
@@ -152,7 +153,7 @@ Linux), Benutzer `admin` mit dem Web-Passwort. Ändert man das Web-Passwort, än
 
 Die Oberfläche startet in der **einfachen Ansicht** mit Übersicht, Speicher, Diensten und System. Oben rechts
 lässt sich auf **Experte** umschalten: dann kommen Netzwerk, Hardware, Verbund, Terminal und Protokoll dazu.
-Der Assistent lässt sich überspringen und jederzeit unter *System* erneut starten.
+Sobald ein eigenes Passwort gesetzt ist, lässt sich der Assistent überspringen und jederzeit unter *System* erneut starten.
 
 ## Updates
 
@@ -186,7 +187,7 @@ Alles ist fest eingebaut, es gibt keine Module. `/proc/config.gz` ist aktiv.
 ## Aufbau
 
 ```
-build.sh                    Build von BusyBox, Dropbear, fw_printenv, mke2fs, Kernel und uImage
+build.sh                    Build von BusyBox, Dropbear, fw_printenv, e2fsprogs, rsync, Kernel und uImage
 kernel-options.sh           Kernel-Optionen
 rootfs/init                 PID 1
 rootfs/etc/rc.sh            Systemstart: Watchdog, Netz, Platten, Dienste, Slot-Rearm
@@ -204,7 +205,7 @@ Die Oberfläche ist eine einzelne HTML-Datei ohne externe Abhängigkeiten. Alle 
 |---|---|
 | `status` | Laufzeit, Last, Speicher, Netz, Platten, LEDs, Dienste |
 | `config` / `config_set` | Einstellungen lesen und schreiben |
-| `mount`, `mkfs`, `data_dev` | Speicher |
+| `mount`, `mkfs`, `fsck`, `data_dev`, `backup_now` | Speicher und Sicherung |
 | `cfg_format`, `opt_format` | Einstellungs- und Paketspeicher im NAND anlegen |
 | `smb_install` | Samba installieren und Freigabe starten |
 | `upload`, `update_url`, `flash` | Kernel-Update |
@@ -220,7 +221,7 @@ Ohne gültige Sitzung antwortet die API mit `{"auth":true}`.
 2. Auf Gerät B die Adresse von A und den Schlüssel eintragen.
 
 Danach werden Downloads abwechselnd auf beide Geräte verteilt (doppelter Gesamtdurchsatz bei zwei Leitungen).
-Ordner lassen sich nachts zum Partner spiegeln. Jede Anfrage zwischen den Geräten ist mit Zeitstempel und
+Ordner lassen sich nachts zum Partner spiegeln (rsync über SSH, nur Änderungen, beide ab Build 20). Jede Anfrage zwischen den Geräten ist mit Zeitstempel und
 Prüfsumme gesichert und nur einmal gültig.
 
 ## Sicherheit
@@ -228,7 +229,9 @@ Prüfsumme gesichert und nur einmal gültig.
 - Beim Anmelden verlässt das Passwort den Browser nie im Klartext (Challenge-Response mit SHA-256 und Einmal-Nonce).
   Nur beim Ändern wird das neue Passwort einmal unverschlüsselt im LAN übertragen.
 - Sitzungen als `HttpOnly`-Cookie mit `SameSite=Strict`.
-- SSH nur mit Schlüssel. Telnet lässt sich abschalten und sollte nach der Einrichtung aus sein.
+- Nach fünf falschen Anmeldungen sperrt das NAS die Adresse für fünf Minuten.
+- SSH nur mit Schlüssel. Telnet ist ab Werk aus und verlangt das Web-Passwort, überträgt es aber unverschlüsselt.
+  Bis Build 19 (v0.1.1) war Telnet ab Werk an und ohne Passwort: bitte aktualisieren.
 - Die U-Boot-Partition ist im Kernel schreibgeschützt.
 - Die SSH-Hintertür der Original-Firmware gibt es hier nicht.
 
@@ -242,7 +245,7 @@ HTTP ist im LAN unverschlüsselt. Für Zugriff von außen WireGuard verwenden, n
 - Der Gehäuse-Controller bestätigt Einstellungen nicht. Verhalten nach Stromausfall und Wake-on-LAN sind
   deshalb nicht überprüfbar. Den Lüfter regelt er selbst.
 - Die Netzwerkfreigabe erzwingt keine Verschlüsselung. Sie ist fürs Heimnetz gedacht, nicht fürs Internet.
-- Der Spiegel überträgt im LAN unverschlüsselt und jedes Mal vollständig.
+- Der Spiegel löscht beim Partner nichts und wurde bisher nur auf einem Gerät gegen sich selbst getestet.
 - Downloads hinter einem Login (Cookies) lädt weiter der PC.
 - WireGuard führt nur zum NAS, nicht zu anderen Geräten im Heimnetz. IPv6 ist im Kernel nicht enthalten.
 - E-Mail-Alarme sind nur über Port 465 verschlüsselt, STARTTLS (Port 587) geht nicht.

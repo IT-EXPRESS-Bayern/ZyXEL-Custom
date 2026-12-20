@@ -23,15 +23,17 @@ case "$A" in
 info) out "{\"host\":\"$(js "$(hostname)")\",\"build\":\"$(js "$(build)")\",\"kernel\":\"$(uname -r)\",\"auth\":$([ -n "$WEB_PASS" ] && echo true || echo false),\"in\":$(authed && echo true || echo false)}" ;;
 nonce) find $SD -name 'n.*' -mmin +2 -delete 2>/dev/null; n=$(rnd); : > $SD/n.$n; out "{\"n\":\"$n\"}" ;;
 login)
+  # 5 Fehlversuche je Adresse, dann 5 Minuten Pause
+  find $SD -name 'f.*' -mmin +4 -delete 2>/dev/null; f=$SD/f.$(printf '%s' "$REMOTE_ADDR" | tr -cd 'A-Za-z0-9.'); [ $(cat $f 2>/dev/null | wc -l) -lt 5 ] || err "Zu viele Fehlversuche, bitte 5 Minuten warten"
   n=$(P n); case "$n" in *[!0-9a-f]*|"") err "Ungueltig";; esac
-  [ -f $SD/n.$n ] || err "Anmeldung abgelaufen, bitte erneut"; rm -f $SD/n.$n; sleep 1
+  [ -f $SD/n.$n ] || err "Anmeldung abgelaufen, bitte erneut"; rm -f $SD/n.$n; echo >> $f; sleep 1
   [ "$(P u)" = admin ] && [ "$(P h)" = "$(h256 "$n:$(h256 "admin:$WEB_PASS")")" ] || err "Benutzername oder Passwort falsch"
-  s=$(rnd); : > $SD/s.$s; hdr "sid=$s" '{"ok":true}' ;;
+  rm -f $f; s=$(rnd); : > $SD/s.$s; hdr "sid=$s" '{"ok":true}' ;;
 logout) [ -n "$sid" ] && rm -f $SD/s.$sid; hdr "sid=; Max-Age=0" '{"ok":true}' ;;
 esac
-# Partnergeraet: Zeitstempel + sha256(CLUSTER_KEY:t:aktion), jeder Stempel nur einmal
-pcheck() { [ -n "$CLUSTER_KEY" ] || return 1; t=$(P t); case "$t" in *[!0-9]*|"") return 1;; esac
-  d=$(( $(date +%s) - t )); [ ${d#-} -lt 90 ] || return 1; [ "$(P h)" = "$(h256 "$CLUSTER_KEY:$t:$A")" ] || return 1
+# Partnergeraet: Zeitstempel und alle Daten mit CLUSTER_KEY gesichert, jeder Stempel nur einmal
+pcheck() { [ -n "$CLUSTER_KEY" ] && [ "$QUERY_STRING" = "a=$A" ] || return 1; t=$(P t); case "$t" in *[!0-9]*|"") return 1;; esac
+  d=$(( $(date +%s) - t )); [ ${d#-} -lt 90 ] || return 1; [ "$(P h)" = "$(sig "$t:$A:${BODY#*&*&}")" ] || return 1
   find $SD -name 'p.*' -mmin +3 -delete 2>/dev/null; mkdir $SD/p.$t.$A 2>/dev/null; }
 case "$A" in peer_*|mirror_recv) pcheck || err "Verbund: Schluessel ungueltig";; esac
 case "$A" in
@@ -40,12 +42,18 @@ peer_status) read up _ < /proc/uptime; read l1 _ < /proc/loadavg
   kb=$(df -k /mnt/data 2>/dev/null | awk 'NR==2{print $2" "$3}'); set -- $kb
   out "{\"ok\":true,\"host\":\"$(js "$(hostname)")\",\"uptime\":${up%.*},\"load\":\"$l1\",\"kb_total\":\"$1\",\"kb_used\":\"$2\",\"rx\":\"$(rd /sys/class/net/eth0/statistics/rx_bytes)\",\"tx\":\"$(rd /sys/class/net/eth0/statistics/tx_bytes)\",\"speed\":\"$(rd /sys/class/net/eth0/speed)\",\"downloads\":[$(dl_list | sed 's/,$//')]}" ;;
 peer_dl) dl_start "$(P url)" && ok "Download auf $(hostname) gestartet" || err "Datenplatte auf $(hostname) nicht beschreibbar" ;;
-peer_unpair) cfg_set PEER_HOST ""; ok "Entkoppelt" ;;
-mirror_recv) f=$(P from); case "$f" in *[!A-Za-z0-9._-]*|"") err "Ungueltig";; esac; mirror_recv "$f" && ok "bereit" || err "Datenplatte nicht beschreibbar" ;;
+peer_unpair) cfg_set PEER_HOST ""; peer_drop; ok "Entkoppelt" ;;
+mirror_recv) f=$(P from); k=$(P key); case "$f" in .*|*[!A-Za-z0-9._-]*|"") err "Ungueltig";; esac; echo "$k" | grep -qE '^ssh-ed25519 [A-Za-z0-9+/=]+$' || err "Ungueltiger Schluessel"
+  [ "$SSH" = 1 ] || err "SSH ist dort ausgeschaltet"; hk=$(mirror_recv "$f" "$k") && out "{\"ok\":true,\"hk\":\"$hk\",\"s\":\"$(sig "hk:$hk")\"}" || err "Datenplatte nicht beschreibbar" ;;
 esac
 
 authed || out '{"ok":false,"auth":true,"msg":"Anmeldung noetig"}'
 find $SD -name 's.*' -mmin +720 -delete 2>/dev/null
+
+# Partition ueberall aushaengen; scheitert, wenn sie benutzt wird
+part_free() { [ ! -f /tmp/fsck.run ] || err "Es laeuft schon eine Pruefung"; [ "$1" = "$DATA_DEV" ] && killall smbd nmbd 2>/dev/null && sleep 1
+  for mp in $(mounted $1); do umount "$mp" 2>/dev/null; done
+  [ -z "$(mounted $1)" ] || { mount_all; smb_apply; err "Partition ist in Benutzung, nichts geaendert"; }; }
 
 case "$A" in
 status)
@@ -66,14 +74,14 @@ status)
       psz=$(( $(rd $p/size) / 2048 )); typ=$(fstype $pn)
       mp=$(awk -v d=/dev/$pn '$1==d{print $2; exit}' /proc/mounts); mo=$(awk -v d=/dev/$pn '$1==d{split($4,o,",");print o[1]; exit}' /proc/mounts)
       used=; total=; [ -n "$mp" ] && set -- $(df -k "$mp" | awk 'NR==2{print $2, $3}') && total=$1 && used=$2
-      parts="$parts{\"name\":\"$pn\",\"mb\":$psz,\"type\":\"$(js "$typ")\",\"mount\":\"$(js "$mp")\",\"mode\":\"$mo\",\"cfgmode\":\"$(mount_mode $pn)\",\"kb_total\":\"$total\",\"kb_used\":\"$used\"},"
+      parts="$parts{\"name\":\"$pn\",\"mb\":$psz,\"type\":\"$(js "$typ")\",\"uuid\":\"$(js "$(blk $pn UUID)")\",\"bad\":$([ -f /tmp/fsck.$pn ] && echo true || echo false),\"mount\":\"$(js "$mp")\",\"mode\":\"$mo\",\"cfgmode\":\"$(mount_mode $pn)\",\"kb_total\":\"$total\",\"kb_used\":\"$used\"},"
     done
     disks="$disks{\"name\":\"$d\",\"mb\":$sz,\"model\":\"$(js "$mdl")\",\"state\":\"$st\",\"parts\":[${parts%,}]},"
   done
   fr=$(fan_raw); h2=on; [ "$(rd /sys/class/leds/nsa325:power:hdd2/brightness)" = 0 ] && h2=off
   leds=; for l in /sys/class/leds/*; do [ -e "$l" ] || continue; n=${l##*/}; case $n in *:power:*) continue;; esac; tr=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' $l/trigger); leds="$leds{\"name\":\"$n\",\"trigger\":\"$tr\",\"on\":$(rd $l/brightness)},"; done
   svcs=; for s in /opt/etc/init.d/S*; do [ -x "$s" ] || continue; n=${s##*/}; r=false; "$s" check 2>/dev/null | grep -qi alive && r=true; svcs="$svcs{\"name\":\"$n\",\"running\":$r},"; done
-  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"smb\":$(pidof smbd >/dev/null && echo true || echo false),\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"mac_hw\":\"$(fw_printenv -n ethaddr 2>/dev/null)\",\"mac_cfg\":\"$MAC\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
+  out "{\"host\":\"$(js "$(hostname)")\",\"kernel\":\"$(uname -r)\",\"uptime\":${up%.*},\"load\":[\"$l1\",\"$l5\",\"$l15\"],\"mem_total\":$mt,\"mem_avail\":$ma,\"cpu_khz\":\"$f\",\"gov\":\"$g\",\"temp_mc\":\"$t\",\"fan_rpm\":\"$fan\",\"fan_raw\":\"$fr\",\"hdd2\":\"$h2\",\"fsck\":\"$(rd /tmp/fsck.run)\",\"backup\":\"$([ -f /tmp/backup.run ] && echo run || js "$(cat /cfg/backup.last 2>/dev/null)")\",\"hdd2_dev\":\"$(hdd2_dev)\",\"opt_store\":\"$OPT_STORE\",\"smb\":$(pidof smbd >/dev/null && echo true || echo false),\"beeper\":$([ -d /sys/class/pwm/pwmchip0 ] && echo true || echo false),\"ip4\":\"$ip4\",\"ip6\":\"$ip6\",\"speed\":\"$spd\",\"mac\":\"$mac\",\"mac_hw\":\"$(fw_printenv -n ethaddr 2>/dev/null)\",\"mac_cfg\":\"$MAC\",\"rx\":\"$rx\",\"tx\":\"$tx\",\"bootcmd\":\"$(js "$bc")\",\"cfg_persistent\":$cfgp,\"opt\":$( [ -x /opt/bin/opkg ] && echo true || echo false),\"disks\":[${disks%,}],\"leds\":[${leds%,}],\"services\":[${svcs%,}]}" ;;
 
 config)
   o=; for k in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' /etc/nsa325.defaults); do
@@ -88,9 +96,9 @@ config_set)
     v=$(P $k); case $k in *_PASS) [ -n "$v" ] || continue;; esac  # leer = unveraendert
     cfg_set "$k" "$v" || { bad="$bad $k"; continue; }
     [ $k = WEB_PASS ] && find $SD -name 's.*' ! -name "s.$sid" -delete; done  # andere Sitzungen abmelden
-  cfg_load; case "$BODY" in *ADBLOCK=*|*AD_*=*) ( ad_apply ) >/dev/null 2>&1 &;; esac; case "$BODY" in *WG=*|*WG_*=*) wg_apply;; esac
+  cfg_load; case "$BODY" in *ADBLOCK=*|*AD_*=*) ( ad_apply ) >/dev/null 2>&1 &;; esac; case "$BODY" in *WG=*|*WG_*=*) wg_apply;; esac; case "$BODY" in *BACKUP_DEV=*) mount_all;; esac
   apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; smb_apply; ( apply_mtu ) >/dev/null 2>&1 &
-  [ -n "$bad" ] && err "Nicht gespeichert, ungueltiger Wert:$bad"
+  [ -n "$bad" ] && case "$bad" in *WEB_PASS*) err "Nicht gespeichert: Web-Passwort braucht mindestens 6 Zeichen, ohne Umlaute und Apostroph";; *) err "Nicht gespeichert, ungueltiger Wert:$bad";; esac
   msg="Gespeichert"; cfg_persistent || msg="Gespeichert, aber nur im RAM: Einstellungsspeicher unter System einrichten"
   ok "$msg. Name, Netzwerk und Port gelten nach Neustart." ;;
 
@@ -110,6 +118,7 @@ mount)
   for mp in $(mounted $dv); do umount "$mp" 2>/dev/null || busy=1; done
   mount_all; [ "$dv" = "$DATA_DEV" ] && smb_apply
   [ -n "$busy" ] && ok "$dv: $m gespeichert, Partition ist in Benutzung: gilt nach Neustart"
+  [ -f /tmp/fsck.$dv ] && err "$dv: Dateisystem beschaedigt, nur lesend eingehaengt. Bitte pruefen lassen."
   ok "$dv: $m" ;;
 
 mac_set)
@@ -121,14 +130,18 @@ mac_set)
 
 data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Ungueltiges Geraet" ;;
 
+fsck)
+  d=$(P dev); case "$d" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  case "$(fstype $d)" in ext?) ;; *) err "Nur fuer ext2, ext3 und ext4";; esac
+  part_free $d; ( fs_repair $d ) >/dev/null 2>&1 & ok "$d wird geprueft und danach wieder eingehaengt" ;;
+backup_now) [ -n "$BACKUP_DEV" ] || err "Erst eine Sicherungsplatte waehlen"; ( backup_run ) >/dev/null 2>&1 & ok "Sicherung gestartet" ;;
+
 mkfs)
   d=$(P dev); [ "$(P confirm)" = "$d" ] || err "Bestaetigung fehlt"
   case "$d" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
   parts_of ${d%%[0-9]*} | grep -qx $d || err "$d gibt es nicht oder die Platte hat Partitionen"
-  [ "$d" = "$DATA_DEV" ] && killall smbd nmbd 2>/dev/null && sleep 1
-  for mp in $(mounted $d); do umount "$mp" 2>/dev/null; done
-  [ -z "$(mounted $d)" ] || { mount_all; smb_apply; err "Partition ist in Benutzung, nichts geloescht"; }
-  r=$(mke2fs -q -F -t ext4 -m 0 -L "$(P label)" /dev/$d 2>&1); rc=$?; rm -f /tmp/fs.$d.*
+  part_free $d
+  r=$(mke2fs -q -F -t ext4 -m 0 -L "$(P label)" /dev/$d 2>&1); rc=$?; rm -f /tmp/fs.$d.* /tmp/fsck.$d
   [ $rc = 0 ] && mount_set $d rw; mount_all; smb_apply; [ $rc = 0 ] && ok "$d formatiert (ext4) und beschreibbar eingehaengt" || err "$r" ;;
 
 spindown_now) for x in /dev/sd?; do hdparm -y $x >/dev/null 2>&1; done; ok "Platten schlafen" ;;
@@ -245,14 +258,14 @@ restore)
 
 mail_test) cfg_load; [ -n "$MAIL_TO" ] || err "Empfaenger fehlt"; notify "Testnachricht" "E-Mail-Benachrichtigung funktioniert." && ok "Testmail an $MAIL_TO gesendet" || err "Versand fehlgeschlagen" ;;
 usbcopy) ( usb_copy ) >/dev/null 2>&1 & ok "USB-Kopie gestartet" ;;
-health) out "{\"temp\":\"$(temp_now)\",\"smart\":\"$(js "$(cat /tmp/smart.status 2>/dev/null)")\",\"ups\":\"$(js "$(cat /tmp/ups.status 2>/dev/null)")\",\"ddns\":\"$(js "$(cat /tmp/ddns.status 2>/dev/null)")\",\"smartctl\":$(command -v smartctl >/dev/null && echo true || echo false),\"upsc\":$(command -v upsc >/dev/null && echo true || echo false),\"ethtool\":$(command -v ethtool >/dev/null && echo true || echo false)}" ;;
+health) out "{\"temp\":\"$(temp_now)\",\"smart\":\"$(js "$(for d in /dev/sd?; do cat /tmp/smart.${d##*/}; done 2>/dev/null)")\",\"ups\":\"$(js "$(cat /tmp/ups.status 2>/dev/null)")\",\"ddns\":\"$(js "$(cat /tmp/ddns.status 2>/dev/null)")\",\"smartctl\":$(command -v smartctl >/dev/null && echo true || echo false),\"upsc\":$(command -v upsc >/dev/null && echo true || echo false),\"ethtool\":$(command -v ethtool >/dev/null && echo true || echo false)}" ;;
 
-cluster_new) k=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); cfg_set CLUSTER_KEY "$k"; cfg_set PEER_HOST ""; out "{\"ok\":true,\"key\":\"$k\"}" ;;
+cluster_new) peer_drop; k=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); cfg_set CLUSTER_KEY "$k"; cfg_set PEER_HOST ""; out "{\"ok\":true,\"key\":\"$k\"}" ;;
 cluster_join)
   ip=$(P ip); k=$(P key); case "$ip" in *[!0-9.]*|"") err "Ungueltige Adresse";; esac; case "$k" in *[!0-9a-f]*|"") err "Ungueltiger Schluessel";; esac
   cfg_set PEER_HOST "$ip"; cfg_set CLUSTER_KEY "$k"; cfg_load
   r=$(peer_call peer_hello); case "$r" in *'"ok":true'*) ok "Verbund mit $ip hergestellt";; *) cfg_set PEER_HOST ""; err "Partner antwortet nicht oder Schluessel falsch";; esac ;;
-cluster_leave) peer_call peer_unpair >/dev/null; cfg_set PEER_HOST ""; cfg_set CLUSTER_KEY ""; ok "Verbund aufgeloest" ;;
+cluster_leave) peer_call peer_unpair >/dev/null; cfg_set PEER_HOST ""; cfg_set CLUSTER_KEY ""; peer_drop; ok "Verbund aufgeloest" ;;
 cluster)
   p=null; [ -n "$PEER_HOST" ] && { r=$(peer_call peer_status); case "$r" in *'"ok":true'*) p=$r;; esac; }
   out "{\"ok\":true,\"key\":$([ -n "$CLUSTER_KEY" ] && echo true || echo false),\"peer_host\":\"$PEER_HOST\",\"peer\":$p,\"mirror_last\":\"$(cat /tmp/mirror.last 2>/dev/null)\",\"downloads\":[$(dl_list | sed 's/,$//')]}" ;;

@@ -125,6 +125,9 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
  <div class="grid">
   <div class="card c12"><h3>Partitionen</h3><div style="overflow-x:auto"><table><thead><tr><th>Partition</th><th>Größe</th><th>Typ</th><th style="min-width:160px">Belegt</th><th>Modus</th><th></th></tr></thead><tbody id="parts"></tbody></table></div>
    <p class="hint">Nicht eingestellte Partitionen werden nur lesend eingehängt. Die Datenplatte liegt unter /mnt/data, Pakete dort unter /opt.</p></div>
+  <div class="card c6"><h3>Sicherung</h3><div class="f"><label>Sicherungsplatte</label><select id="c_BACKUP_DEV"></select><label>Täglich um</label><input id="c_BACKUP_TIME" placeholder="02:00 (leer = nur von Hand)"></div>
+   <div class="row mt"><button class="p" onclick="saveCfg(['BACKUP_DEV','BACKUP_TIME'])">Speichern</button><button onclick="post('backup_now')">Jetzt sichern</button><span class="k" id="bst"></span></div>
+   <p class="hint">Kopiert neue und geänderte Dateien der Datenplatte in den Ordner Zy-Backup der gewählten Platte. Geänderte und gelöschte Dateien bleiben dort unter „alt“ für die letzten 30 Sicherungen erhalten. Vorhandene Dateien der Platte werden nicht angefasst. Im Netzwerk erscheint die Sicherung als Freigabe „backup“, nur lesend.</p></div>
   <div class="card c6"><h3>Energiesparen</h3><div class="f"><label>Platten schlafen nach (Min., 0 = nie)</label><input id="c_SPINDOWN_MIN" type="number" min="0" max="330"></div>
    <div class="row mt"><button class="p" onclick="saveCfg(['SPINDOWN_MIN'])">Speichern</button><button onclick="post('spindown_now')">Jetzt schlafen legen</button></div></div>
   <div class="card x c6"><h3>Einstellungsspeicher</h3><div id="cfgstate"></div></div>
@@ -143,10 +146,10 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
    <label>Zeitserver</label><input id="c_NTP">
    <label>Zeitzone (POSIX)</label><input id="c_TZ">
   </div><div class="row mt"><button class="p" onclick="saveCfg(['HOSTNAME','NET_MODE','NET_IP','NET_GW','NET_DNS','NTP','TZ','MTU'])">Speichern</button></div>
-  <p class="hint">Eine falsche feste IP macht das NAS unerreichbar. Dann hilft nur Telnet über eine passende Adresse im selben Netz.</p></div>
+  <p class="hint">Eine falsche feste IP macht das NAS unerreichbar. Dann hilft nur ein Rechner mit einer passenden Adresse im selben Netz.</p></div>
   <div class="card c5"><h3>Zugang</h3><div class="f">
    <label>SSH (Port 22, Schlüssel)</label><label class="sw"><input type="checkbox" id="c_SSH"><span></span></label>
-   <label>Telnet (ohne Passwort)</label><label class="sw"><input type="checkbox" id="c_TELNET"><span></span></label>
+   <label>Telnet (root, Web-Passwort)</label><label class="sw"><input type="checkbox" id="c_TELNET"><span></span></label>
    <label>Web-Port</label><input id="c_WEB_PORT" type="number">
    <label>Web-Passwort (admin)</label><input id="c_WEB_PASS" type="password" autocomplete="new-password" placeholder="leer = unverändert">
   </div><div class="row mt"><button class="p" onclick="saveCfg(['SSH','TELNET','WEB_PORT','WEB_PASS'])">Speichern</button></div>
@@ -232,7 +235,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
    <label>Empfänger</label><input id="c_MAIL_TO" type="email"><label>Absender</label><input id="c_MAIL_FROM" type="email">
    <label>SMTP-Server:Port</label><input id="c_MAIL_SMTP" placeholder="smtp.example.org:465"><label>Benutzer</label><input id="c_MAIL_USER" autocomplete="off"><label>Passwort</label><input id="c_MAIL_PASS" type="password" autocomplete="new-password" placeholder="leer = unverändert">
   </div><div class="row mt"><button class="p" onclick="saveCfg(['MAIL_TO','MAIL_FROM','MAIL_SMTP','MAIL_USER','MAIL_PASS'])">Speichern</button><button onclick="post('mail_test')">Testmail</button></div>
-  <p class="hint">Meldet Übertemperatur, SMART-Fehler, USV-Akku und Zeitplan-Abschaltung. Port 465 sendet verschlüsselt, andere Ports unverschlüsselt (kein STARTTLS).</p></div>
+  <p class="hint">Meldet Übertemperatur, Plattenfehler, volle Platten, fehlgeschlagene Sicherungen, USV-Akku und Zeitplan-Abschaltung. Port 465 sendet verschlüsselt, andere Ports unverschlüsselt (kein STARTTLS).</p></div>
   <div class="card c5"><h3>Einstellungen sichern</h3><div class="row"><a href="/cgi-bin/api?a=backup"><button>Sicherung herunterladen</button></a>
    <label><input type="file" id="rsf" hidden onchange="restore(this.files[0])"><button onclick="$('rsf').click()">Wiederherstellen</button></label></div>
    <p class="hint">Enthält Passwörter und den SSH-Hostschlüssel. Sicher aufbewahren.</p></div>
@@ -247,7 +250,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
   <div class="card c6"><h3>Partner</h3><div id="cpeer"><span class="k">Kein Partner gekoppelt.</span></div></div>
   <div class="card c12"><h3>Betriebsarten</h3><div class="modes">
    <div class="mode"><b>Download-Verbund</b><span class="k">Downloads abwechselnd auf beide Geräte verteilen. Jedes Gerät nutzt seine eigene Leitung: doppelter Gesamtdurchsatz.</span></div>
-   <div class="mode"><b>Spiegel</b><span class="k">Ordner der Datenplatte zum Partner kopieren, auf Wunsch jede Nacht. Ziel dort: /mnt/data/mirror/&lt;name&gt;.</span>
+   <div class="mode"><b>Spiegel</b><span class="k">Neue und geänderte Dateien verschlüsselt (SSH) zum Partner kopieren, auf Wunsch jede Nacht. Ziel dort: /mnt/data/mirror/&lt;name&gt;. Beide Geräte brauchen Build 20 oder neuer und SSH.</span>
     <div class="f"><label>Täglich um</label><input id="c_MIRROR_TIME" placeholder="03:00"><label>Ordner</label><input id="c_MIRROR_DIRS" placeholder=". = alles"></div>
     <div class="row"><button class="p" onclick="saveCfg(['MIRROR_TIME','MIRROR_DIRS'])">Speichern</button><button onclick="post('mirror_now')">Jetzt spiegeln</button></div><span class="k" id="mlast"></span></div>
    <div class="mode" style="opacity:.6"><b>Speicher-Verbund</b><span class="k">Platten beider Geräte als ein Laufwerk (linear) oder gespiegelt über das Netz (RAID1). Braucht NBD im nächsten Kernel.</span><span class="tag">kommt mit nächstem Kernel</span></div>
@@ -263,7 +266,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
  </div>
 </section>
 
-<section id="term" class="sec"><h2>Terminal</h2><p class="lead">Einzelbefehle, 60 s Zeitlimit. Für interaktive Programme SSH oder Telnet.</p>
+<section id="term" class="sec"><h2>Terminal</h2><p class="lead">Einzelbefehle, 60 s Zeitlimit. Für interaktive Programme SSH.</p>
  <div class="term"><pre id="tout"></pre><div class="in"><span id="tcwd">/</span>#<input id="ti" spellcheck="false" autocomplete="off"></div></div>
 </section>
 
@@ -282,7 +285,7 @@ const $=id=>document.getElementById(id),val=id=>$(id).value,esc=s=>String(s??'')
 const ic=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
 const TABS=[['dash','Übersicht',1],['disk','Speicher',1],['net','Netzwerk'],['pkg','Dienste',1],['hw','Hardware'],['sys','System',1],['clu','Verbund'],['term','Terminal'],['log','Protokoll']];
 const M=()=>document.documentElement.dataset.m,VT=()=>TABS.filter(t=>t[2]||M()=='expert');document.documentElement.dataset.m=localStorage.m||'simple';
-const REC=[['minidlna','Medienserver für TV (DLNA)'],['rsync','Backups zu einem Server'],['htop','Prozesse ansehen'],['transmission-daemon','BitTorrent']];
+const REC=[['minidlna','Medienserver für TV (DLNA)'],['smartmontools','Platten überwachen (SMART)'],['htop','Prozesse ansehen'],['transmission-daemon','BitTorrent']];
 /* nur bei Aenderung schreiben und nie, solange ein Auswahlfeld darin offen ist */
 const setH=(id,h)=>{const e=$(id),a=document.activeElement;if(e._h===h||(a?.tagName=='SELECT'&&e.contains(a)))return;e._h=h;e.innerHTML=h};
 let S=null,C={},cwd='/',hist=[],hi=0,LOG='',last=null;const H={rx:[],tx:[],cpu:[]},N=60;
@@ -328,11 +331,15 @@ function render(){const s=S,now=Date.now();renderFiles();$('macinfo').textConten
   dd+=`<div class="disk"><div class="dico ${d.state=='standby'?'':'ok'}">${ic('disk')}</div><div class="sp1"><div class="row"><b>${esc(d.name)}</b><span class="k">${esc(d.model)}</span><span class="sp1"></span><span class="tag">${(d.mb/1048576).toFixed(2)} TB</span><span class="tag ${d.state=='standby'?'':'ok'}">${d.state=='standby'?'schläft':'aktiv'}</span></div>
   ${tot?`<div class="bar ${pc>.9?'er':pc>.8?'wa':''}"><i style="width:${pc*100}%"></i></div><div class="k" style="margin-top:4px">${fmtB(used*1024)} von ${fmtB(tot*1024)} belegt</div>`:'<div class="k">nicht eingehängt</div>'}</div></div>`;
   for(const p of d.parts){const pct=p.kb_total?p.kb_used/p.kb_total:null,isData=C.DATA_DEV==p.name,n=esc(p.name);
-   pr+=`<tr><td><b>${n}</b> ${isData?'<span class="tag ok">Datenplatte</span>':''}<div class="k">${esc(p.mount)||'nicht eingehängt'}</div></td><td>${(p.mb/1024).toFixed(1)} GB</td><td>${esc(p.type)||'–'}</td>
+   pr+=`<tr><td><b>${n}</b> ${isData?'<span class="tag ok">Datenplatte</span>':''}<div class="k">${esc(p.mount)||'nicht eingehängt'}</div></td><td>${(p.mb/1024).toFixed(1)} GB</td><td>${esc(p.type)||'–'}${s.fsck==p.name?'<div class="tag wa">wird geprüft</div>':p.bad?'<div class="tag er">beschädigt</div>':''}</td>
    <td>${pct!=null?`<div class="k">${fmtB(p.kb_used*1024)} / ${fmtB(p.kb_total*1024)}</div><div class="bar ${pct>.9?'er':''}"><i style="width:${pct*100}%"></i></div>`:'–'}</td>
    <td><select onchange="this.blur();post('mount',{dev:'${n}',mode:this.value})">${[['ro','nur lesen'],['rw','lesen + schreiben'],['off','aus']].map(([m,t])=>`<option value="${m}" ${p.cfgmode==m?'selected':''}>${t}</option>`).join('')}</select></td>
-   <td><div class="row" style="flex-wrap:nowrap"><button onclick="post('data_dev',{dev:'${n}'})" ${isData?'disabled':''}>Datenplatte</button><button class="d" onclick="mkfs('${n}')">Formatieren</button></div></td></tr>`}}
+   <td><div class="row" style="flex-wrap:nowrap"><button onclick="post('data_dev',{dev:'${n}'})" ${isData?'disabled':''}>Datenplatte</button>${/^ext/.test(p.type)?`<button onclick="fsck('${n}')" ${s.fsck?'disabled':''}>Prüfen</button>`:''}<button class="d" onclick="mkfs('${n}')">Formatieren</button></div></td></tr>`}}
  setH('dd',dd||'<span class="k">Keine Platten gefunden</span>');setH('parts',pr);
+ const be=$('c_BACKUP_DEV'),bv=(be._h?be.value:C.BACKUP_DEV)||'',bl=s.disks.filter(d=>!d.parts.some(p=>p.name==C.DATA_DEV)).flatMap(d=>d.parts.filter(p=>p.uuid&&PT.includes(p.type)).map(p=>[p.uuid,`${p.name} · ${(p.mb/1024).toFixed(0)} GB ${p.type} · ${d.model}`]));
+ if(C.BACKUP_DEV&&!bl.some(x=>x[0]==C.BACKUP_DEV))bl.push([C.BACKUP_DEV,'gespeicherte Platte, nicht angeschlossen']);
+ setH('c_BACKUP_DEV',[['','keine'],...bl].map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join(''));if(document.activeElement!==be)be.value=bv;
+ $('bst').textContent=s.backup=='run'?'läuft ...':s.backup;
  const slot2=s.bootcmd=='run bootcmd_test';$('sl1').classList.toggle('act',!slot2);$('sl2').classList.toggle('act',slot2);
  $('bootinfo').innerHTML=`<span class="tag ${slot2?'ok':'wa'}">Nächster Start: Slot ${slot2?2:1}</span>`;
  $('dsys').innerHTML=`<div class="row"><span class="k sp1">Nächster Start</span><span class="tag ${slot2?'ok':'wa'}">Slot ${slot2?2:1}</span></div>
@@ -358,7 +365,7 @@ function renderDev(){const bays=['sda','sdb'].map(n=>S.disks.find(d=>d.name==n))
   +`<circle cx="206" cy="92" r="7" fill="none" stroke="var(--mu)" stroke-width="1.5"/><path d="M206 87v5" stroke="var(--mu)" stroke-width="1.5"/>`;
  const issues=[],tc=S.temp_mc?S.temp_mc/1000:0,mu=(S.mem_total-S.mem_avail)/S.mem_total;
  if(S.load[0]>1.5)issues.push(['Hohe Last','wa']);if(mu>.9)issues.push(['Speicher fast voll','er']);if(tc>70)issues.push(['Heiß','er']);if(!S.cfg_persistent)issues.push(['Einstellungen nur im RAM','wa']);
- S.disks.forEach(d=>d.parts.forEach(p=>{if(p.kb_total&&p.kb_used/p.kb_total>.9)issues.push([p.name+' fast voll','er'])}));
+ S.disks.forEach(d=>d.parts.forEach(p=>{if(p.kb_total&&p.kb_used/p.kb_total>.9)issues.push([p.name+' fast voll','er']);if(p.bad)issues.push([p.name+' beschädigt','er'])}));if(/^Fehler/.test(S.backup))issues.push(['Sicherung fehlgeschlagen','er']);
  const bad=issues.some(i=>i[1]=='er');$('score').textContent=bad?'Achtung':issues.length?'Gut':'Alles in Ordnung';$('score').style.color=`var(--${bad?'er':issues.length?'wa':'ok'})`;
  $('scoretxt').textContent=`${S.host} läuft seit ${fmtUp(S.uptime)} · ${S.disks.length} Platte(n) · ${S.services.filter(x=>x.running).length} Dienst(e) aktiv`;
  $('chips').innerHTML=(issues.length?issues:[['Keine Warnungen','ok']]).map(([t,c])=>`<span class="tag ${c}">${esc(t)}</span>`).join('')+`<span class="tag">${S.speed>0?S.speed+' Mbit/s':'kein Link'}</span><span class="tag">Slot ${S.bootcmd=='run bootcmd_test'?2:1}</span>`}
@@ -395,7 +402,7 @@ addEventListener('keydown',e=>{if(e.altKey&&/^[1-9]$/.test(e.key)&&VT()[e.key-1]
 /* --- Aktionen --- */
 function fillCfg(){for(const k in C){const e=$('c_'+k);if(!e||document.activeElement===e)continue;e.type=='checkbox'?e.checked=C[k]=='1':e.value=C[k]}netMode()}
 function netMode(){document.querySelectorAll('.st').forEach(e=>e.style.display=val('c_NET_MODE')=='static'?'':'none')}
-async function health(){try{const h=await api('health');$('h-temp').textContent=h.temp?h.temp+' °C':'kein Sensor';$('h-smart').textContent=h.smart||(h.smartctl?'noch nicht geprüft':'smartctl fehlt');$('h-ups').textContent=h.ups||(h.upsc?'nicht eingerichtet':'nut fehlt');
+async function health(){try{const h=await api('health');$('h-temp').textContent=h.temp?h.temp+' °C':'kein Sensor';$('h-smart').textContent=h.smart.trim()||(h.smartctl?'noch nicht geprüft':'smartctl fehlt');$('h-ups').textContent=h.ups||(h.upsc?'nicht eingerichtet':'nut fehlt');
  const miss=[['smartctl','smartmontools'],['upsc','nut'],['ethtool','ethtool']].filter(([k])=>!h[k]).map(x=>x[1]);$('h-tools').textContent=miss.length?'Fehlende Pakete (Dienste): '+miss.join(', '):''}catch(e){}}
 function restore(f){if(f)ask('Einstellungen aus '+f.name+' wiederherstellen?',async()=>{const j=await api('restore',f,1);toast(j.msg,!j.ok)})}
 let RB=0;async function refresh(){if(RB)return;RB=1;try{S=await api('status');render();if($('hw').classList.contains('on'))health();if($('pkg').classList.contains('on'))tools();if($('dash').classList.contains('on')&&!(++EV%5))events();if($('clu').classList.contains('on')&&!document.activeElement.closest('#cpair'))cluster()}catch(e){$('brand').classList.add('off');$('sub').textContent='Keine Verbindung'}finally{RB=0}}
@@ -413,6 +420,7 @@ async function updCheck(){const o=$('updst');o.textContent='Suche ...';let r,i;t
  if(+i.build>=b){o.textContent=`Aktuell: Build ${i.build}`;return}
  o.textContent=`${r.tag_name} (Build ${b}) wird geladen ...`;const j=await api('update_url',{url:a.browser_download_url});if(j.ok&&'sha256:'+j.sha256!=a.digest){j.ok=false;j.msg='Prüfsumme stimmt nicht mit GitHub überein, nicht verwendet'}
  o.textContent=j.ok?`${r.tag_name} (Build ${b}) ist bereit`:'';showImg(j)}
+function fsck(d){ask(`${d} prüfen und reparieren? Die Platte ist so lange nicht erreichbar, bei großen Platten auch mal eine Stunde. Das NAS dabei nicht ausschalten.`,()=>post('fsck',{dev:d}))}
 function mkfs(d){ask(`Alle Daten auf ${d} werden gelöscht. Zum Bestätigen „${d}“ eintippen.`,async()=>{toast('Formatiere '+d+' ...');const j=await api('mkfs',{dev:d,confirm:d,label:'data'}).catch(()=>({msg:'Keine Verbindung'}));toast(j.msg,!j.ok);S=await api('status');render();if(j.ok&&$('wiz').classList.contains('on')&&WS==2){WD.dev=d;WD.rw=true;wizR()}},d)}
 async function pkgList(inst){$('pout').textContent='Suche ...';const j=await api('pkg_list'+(inst?'':'&q='+encodeURIComponent(val('pq'))));$('pout').textContent=j.out||j.msg||'–'}
 async function pkgOp(n,op){$('pout').textContent='Läuft ...';const j=await api('pkg',{name:n||'x',op});$('pout').textContent=j.out||j.msg;toast(op+' '+(n||''),!j.ok);refresh()}
@@ -446,7 +454,7 @@ function wizR(){try{$('wst').innerHTML=[0,1,2,3,4].map(i=>`<i class="${i<=WS?'on
  if(WS==1)h=`<h2>Zugang sichern</h2><p class="lead">${pwset?'Ein eigenes Passwort ist gesetzt. Leer lassen, um es zu behalten.':'Das Standardpasswort 1234 kennt jeder. Wähle ein eigenes für die Weboberfläche und die Netzwerkfreigabe.'}</p>
   <div class="f"><label>Neues Passwort</label><input id="w_p1" type="password" autocomplete="new-password"><label>Wiederholen</label><input id="w_p2" type="password" autocomplete="new-password"></div>
   <p class="hint">Mindestens 6 Zeichen. Erlaubt sind Buchstaben ohne Umlaute, Ziffern und Sonderzeichen außer dem Apostroph.</p>
-  ${ch('w_tel',WD.tel,'Telnet erlauben','Root-Zugang ohne Passwort, nur für die Fehlersuche. Empfohlen: aus.')}`;
+  ${ch('w_tel',WD.tel,'Telnet erlauben','Root-Zugang mit dem Web-Passwort, unverschlüsselt. Nur für die Fehlersuche, empfohlen: aus.')}`;
  if(WS==2){const ps=wparts();h=`<h2>Speicher</h2><p class="lead">Wo deine Dateien liegen und wo das NAS seine Einstellungen ablegt.</p>
   ${S.cfg_persistent?'<span class="tag ok">Einstellungsspeicher ist eingerichtet</span>':ch('w_cfg',WD.cfg,'Einstellungen dauerhaft speichern','Legt im internen Flash einen Einstellungsspeicher an. Ohne ihn sind Änderungen nach einem Neustart verloren.')}
   <h3 class="mt" style="margin-top:18px">Datenplatte</h3>${ps.length?ps.map(p=>ch('',p.name==WD.dev,`${esc(p.name)} · ${(p.mb/1024).toFixed(0)} GB ${esc(p.type)}`,`${esc(p.model)}${p.kb_total?' · '+fmtB(p.kb_used*1024)+' belegt':''}`,'radio','w_dev',p.name)).join('')
@@ -455,7 +463,7 @@ function wizR(){try{$('wst').innerHTML=[0,1,2,3,4].map(i=>`<i class="${i<=WS?'on
  if(WS==3)h=`<h2>Dateien im Netzwerk</h2><p class="lead">Die Datenplatte erscheint auf jedem PC, Mac und Handy im Heimnetz als Netzlaufwerk.</p>
   ${S.smb?'<span class="tag ok">Freigabe läuft bereits</span>':ch('w_smb',WD.smb,'Windows- und Mac-Freigabe einrichten','Lädt Samba (rund 25 MB) aus dem Internet in den internen Speicher. Dauert 3 bis 5 Minuten.')}`;
  if(WS==4)h=`<h2>${WR==2?'Fertig':'Wird eingerichtet ...'}</h2><p class="lead">${WR==2?'Dein NAS ist bereit.':'Bitte das Fenster offen lassen.'}</p><div class="prog" id="wprog"></div><div id="wdone"></div>`;
- $('wb').innerHTML=h;$('wback').style.display=WS&&WS<4?'':'none';$('wskip').style.display=WS<4?'':'none';
+ $('wb').innerHTML=h;$('wback').style.display=WS&&WS<4?'':'none';$('wskip').style.display=WS<4&&!C.PW_DEFAULT?'':'none';
  $('wnext').textContent=WS==3?'Einrichten':WS==4?'Zur Übersicht':'Weiter';$('wnext').disabled=WS==4&&WR!=2;
  if(WS==4&&WR==0)wizRun()}catch(e){$('wiz').classList.remove('on');toast('Assistent: '+e.message,1)}}
 function wizNext(){const v=id=>$(id)?.value??'',c=id=>$(id)?.checked;
@@ -508,6 +516,6 @@ dr.ondrop=e=>{e.preventDefault();dr.classList.remove('hv');upFile(e.dataTransfer
 addEventListener('resize',draw);hover('c-net',v=>fmtB(v)+'/s',['↓','↑']);hover('c-cpu',v=>(+v).toFixed(2),['Last']);
 (async()=>{go(location.hash.slice(1));try{C=await api('config');fillCfg();window.TRIG=(await api('led_triggers')).split(/\s+/).filter(Boolean)}catch(e){}
 
- try{await refresh();if(C.SETUP_DONE!='1'&&!sessionStorage.wz)wizOpen()}catch(e){}
+ try{await refresh();if(C.PW_DEFAULT||(C.SETUP_DONE!='1'&&!sessionStorage.wz))wizOpen()}catch(e){}
  setInterval(()=>{if(!document.hidden)refresh()},3000);setInterval(()=>{if($('lauto').checked&&$('log').classList.contains('on'))loadLog()},3000)})();
 </script></body></html>

@@ -11,8 +11,9 @@ apply_net; klog "Netz: $NET_MODE"; apply_mtu &
 netcon_start
 apply_time
 [ "$OPT_STORE" = nand ] && opt_mount && klog "Paketspeicher /opt von NAND (rootfs1)"
-mount_all; apply_spindown
+# Zugang vor den Platten: eine Dateisystem-Pruefung kann dauern
 start_base_services; start_web; klog "Weboberflaeche auf Port $WEB_PORT"
+mount_all; apply_spindown
 buttons; smb_apply; start_opt
 hotplug_loop >/dev/null 2>&1 &
 ( sleep 5; wg_apply; ad_apply; sleep 20; dl_resume ) >/dev/null 2>&1 &
@@ -20,7 +21,7 @@ hotplug_loop >/dev/null 2>&1 &
 # DynDNS: Update-URL des Anbieters (DuckDNS, dynv6, ipv64 ...) regelmaessig aufrufen
 ddns_loop &
 temp_guard &
-apply_power; apply_schedule; ( sleep 120; smart_check ) &
+apply_power; apply_schedule; ( sleep 120; disk_check ) &
 # Herzschlag ins Kernel-Log (Netzwerk-Konsole)
 ( while :; do sleep 300; klog "hb up=$(cut -d' ' -f1 /proc/uptime)s load=$(cut -d' ' -f1 /proc/loadavg) mem=$(free | awk '/Mem/{print $3"/"$2}')"; done ) &
 # Selbst-Absicherung: erst wenn Netz + Fernzugang laufen, den Einmal-Start fuer

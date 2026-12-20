@@ -6,10 +6,12 @@ cfg_load() { . /etc/nsa325.defaults; [ -f $CFG ] && . $CFG; }
 cfg_ok() { case "$1" in *[!A-Za-z0-9._:/@,+=?\&%~*\ -]*) return 1;; esac; }
 rx_ok() { cfg_ok "$1" && echo "$1" | grep -qE "^($2)$"; }
 cfg_valid() { case "$1" in
+  WEB_PASS) [ ${#2} -ge 6 ] && cfg_valid _PASS "$2";;
   *_PASS) case "$2" in *"'"*) return 1;; esac; [ "$(printf '%s' "$2" | tr -cd '\040-\176')" = "$2" ];;  # druckbares ASCII ohne '
-  SCHED_ON|SCHED_OFF|MIRROR_TIME) rx_ok "$2" '|([01][0-9]|2[0-3]):[0-5][0-9]';;
+  SCHED_ON|SCHED_OFF|MIRROR_TIME|BACKUP_TIME) rx_ok "$2" '|([01][0-9]|2[0-3]):[0-5][0-9]';;
   SCHED_DAYS) rx_ok "$2" '[0-9*,/-]*';; HOSTNAME) rx_ok "$2" '[A-Za-z0-9][A-Za-z0-9-]{0,62}';;
   WEB_PORT|WG_PORT) rx_ok "$2" '[1-9][0-9]{0,4}' && [ "$2" -le 65535 ];; DATA_DEV) rx_ok "$2" '|sd[a-z][0-9]{0,2}';;
+  BACKUP_DEV) rx_ok "$2" '[A-Za-z0-9-]*';;
   *) cfg_ok "$2";; esac; }
 cfg_set() { # key value
   case "$1" in *[!A-Z0-9_]*|"") return 1;; esac
@@ -81,8 +83,15 @@ mount_mode() { for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] && { echo "${e#*:}"; r
 # Partitionen einer Platte; ohne Partitionstabelle zaehlt die ganze Platte als eine
 parts_of() { set -- "$1" /sys/block/$1/$1[0-9]*; [ -e "$2" ] || { echo $1; return; }; shift; for p; do echo ${p##*/}; done; }
 # Dateisystem, gemerkt je Geraet: sonst weckt jede Statusabfrage schlafende Platten
-fstype() { c=/tmp/fs.$1.$(cat /sys/block/${1%%[0-9]*}/diskseq 2>/dev/null)
-  [ -s $c ] || blkid /dev/$1 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p' > $c; cat $c; }
+blk() { c=/tmp/fs.$1.$(cat /sys/block/${1%%[0-9]*}/diskseq 2>/dev/null); [ -s $c ] || blkid /dev/$1 > $c 2>/dev/null; sed -n "s/.* $2=\"\([^\"]*\)\".*/\1/p" $c; }
+fstype() { blk $1 TYPE; }
+by_uuid() { [ -n "$1" ] && for b in /sys/block/sd?; do [ -e "$b" ] && for p in $(parts_of ${b##*/}); do [ "$(blk $p UUID)" = "$1" ] && { echo $p; return; }; done; done; return 1; }
+# ext-Dateisystem pruefen; was sich nicht reparieren laesst, steht in /tmp/fsck.<partition>
+fs_check() { # partition [-fy]
+  local o rc; o=$(e2fsck ${2:--p} /dev/$1 2>&1); rc=$?
+  if [ $rc -lt 4 ]; then rm -f /tmp/fsck.$1; [ $rc = 0 ] || klog "$1: Dateisystem repariert"; return 0; fi
+  printf '%s\n' "$o" | tail -20 > /tmp/fsck.$1; klog "$1: Dateisystem beschaedigt, Reparatur fehlgeschlagen"; return 1; }
+fs_repair() { echo $1 > /tmp/fsck.run; ( flock 9; fs_check $1 -fy && klog "$1: Pruefung abgeschlossen, Dateisystem in Ordnung" ) 9>/tmp/mount.lock; rm -f /tmp/fsck.run; mount_all; smb_apply; }
 mounted() { awk -v d=/dev/$1 '$1==d{print $2}' /proc/mounts | sed '1!G;h;$!d'; }  # letzter Einhaengepunkt zuerst
 mount_set() { n=; for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] || n="$n $e"; done; n="$n $1:$2"; cfg_set MOUNTS "${n# }"; cfg_load; }
 mount_all() { ( flock 9
@@ -91,10 +100,12 @@ mount_all() { ( flock 9
     t=$(fstype $d); o=noatime
     case "$t" in ext2|ext3|ext4|exfat|xfs|btrfs) ;; vfat) o=$o,utf8;; ntfs) t=ntfs3;; *) continue;; esac
     m=$(mount_mode $d); [ "$m" = off ] && continue
+    case "$m:$t" in rw:ext?) fs_check $d || { m=ro; ( sleep 30; notify "Dateisystem auf $d beschaedigt, nur lesend eingehaengt" "$(cat /tmp/fsck.$d)" ) 9>&- & };; esac
     mkdir -p /mnt/$d; mount -t "$t" -o "$m",$o /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
   done; done
   [ -n "$DATA_DEV" ] && grep -q " /mnt/$DATA_DEV " /proc/mounts && ! grep -q " /mnt/data " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
   if [ "$OPT_STORE" != nand ] && [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
+  p=$(by_uuid "$BACKUP_DEV") && ln -sfn /mnt/$p/Zy-Backup /mnt/backup  # Freigabe "backup"
 ) 9>/tmp/mount.lock; }
 # USB-Datentraeger im Betrieb: neue einhaengen, abgezogene aufraeumen
 hotplug_loop() { old=$(cat /proc/partitions); while sleep 5; do new=$(cat /proc/partitions); [ "$new" = "$old" ] && continue; old=$new; sleep 2; cfg_load
@@ -108,10 +119,11 @@ start_base_services() {
     K=/cfg/dropbear; cfg_persistent || K=/tmp/dropbear
     mkdir -p $K
     [ -f $K/host_ed25519 ] || dropbearkey -t ed25519 -f $K/host_ed25519 >/dev/null 2>&1
-    cat /cfg/authorized_keys /etc/dropbear/authorized_keys > /root/.ssh/authorized_keys 2>/dev/null
+    cat /cfg/authorized_keys /cfg/peer_key /etc/dropbear/authorized_keys > /root/.ssh/authorized_keys 2>/dev/null
     pidof dropbear >/dev/null || dropbear -r $K/host_ed25519 -p 22
   else killall dropbear 2>/dev/null; fi
-  if [ "$TELNET" != 1 ]; then killall telnetd 2>/dev/null; elif ! pidof telnetd >/dev/null; then telnetd -l /bin/sh; fi
+  if [ "$TELNET" != 1 ] || [ -z "$WEB_PASS" ]; then killall telnetd 2>/dev/null
+  else printf 'root:%s\n' "$WEB_PASS" | chpasswd -c sha256 >/dev/null 2>&1; pidof telnetd >/dev/null || telnetd -l /bin/login; fi
 }
 start_web() {
   echo "E404:/www/index.html" > /etc/httpd.conf
@@ -187,10 +199,35 @@ usb_copy() {
   else klog "usbcopy: fehlgeschlagen (USB-Platte eingehaengt? Datenplatte rw?)"; led nsa325:red:copy default-on; fi
   rm -f /tmp/usbcopy.run; sleep 10; led nsa325:green:copy none; led nsa325:red:copy none; }
 
-# --- SMART (smartctl aus Entware), taeglich ---
-smart_check() { command -v smartctl >/dev/null || return 0; r=
-  for d in /dev/sd?; do s=$(smartctl -H $d 2>/dev/null | sed -n 's/.*result: *//p'); r="$r${d##*/}:${s:-?} "
-    case "$s" in PASSED|"") ;; *) notify "SMART-Fehler $d" "$(smartctl -H -A $d 2>&1 | tail -30)";; esac; done; echo "$r" > /tmp/smart.status; }
+# --- Platten ueberwachen (stuendlich): Fuellstand, und SMART (smartctl aus Entware) taeglich, sobald die Platte ohnehin laeuft ---
+disk_check() { for m in $(awk '$2~/^\/mnt\/sd/ && $4~/^rw/{print $2}' /proc/mounts); do d=${m##*/}; p=$(df -k $m | awk 'NR==2{print $5+0}')
+    if [ "${p:-0}" -ge 90 ]; then [ -f /tmp/full.$d ] || { : > /tmp/full.$d; notify "$d ist zu $p % voll" "$(df -h $m)"; }
+    elif [ "${p:-0}" -lt 85 ]; then rm -f /tmp/full.$d; fi; done; smart_check; }
+smart_check() { command -v smartctl >/dev/null || return 0; mkdir -p /cfg/smart
+  for d in /dev/sd?; do n=${d##*/}; [ "$(cat /tmp/smart.day.$n 2>/dev/null)" = "$(date +%F)" ] && continue
+    o=$(smartctl -n standby -i -H -A $d 2>/dev/null); case "$o" in *"in STANDBY"*|*"in SLEEP"*) continue;; esac; date +%F > /tmp/smart.day.$n
+    s=$(printf '%s\n' "$o" | sed -n 's/.*result: *//p'); id=$(printf '%s\n' "$o" | sed -n 's/^Serial Number: *//p' | tr -cd 'A-Za-z0-9_-')
+    # 5 = ersetzte, 197 = wartende, 198 = unlesbare Sektoren; gemeldet wird nur ein Anstieg
+    b=$(printf '%s\n' "$o" | awk '$1==5||$1==197||$1==198{x+=$10}END{print x+0}'); echo "$n: ${s:-keine Angabe}, defekte Sektoren: $b" > /tmp/smart.$n
+    case "$s" in PASSED|"") ;; *) notify "SMART-Fehler $n" "$o";; esac
+    [ -n "$id" ] || continue; l=$(cat /cfg/smart/$id 2>/dev/null); [ "$b" = "${l:-0}" ] && continue
+    echo $b > /cfg/smart/$id; [ "$b" -gt "${l:-0}" ] && notify "$n: $b defekte Sektoren (vorher ${l:-0})" "$o"; done; }
+
+# --- Sicherung der Datenplatte auf eine zweite Platte: "aktuell" ist der letzte Stand, "alt" sammelt geaenderte und geloeschte Dateien ---
+backup_run() { ( flock -n 8 || exit 0; : > /tmp/backup.run; e=; p=$(by_uuid "$BACKUP_DEV"); m=/mnt/$p; d=$m/Zy-Backup/$(hostname)
+  mo=$(awk -v m=$m '$2==m{split($4,o,",");print o[1]}' /proc/mounts)
+  if [ -z "$p" ] || [ -z "$mo" ]; then e="Sicherungsplatte fehlt oder ist nicht eingehaengt"
+  elif [ ${p%%[0-9]*} = ${DATA_DEV%%[0-9]*} ]; then e="Ziel liegt auf der Datenplatte selbst"
+  elif ! grep -q "^/dev/$DATA_DEV /mnt/data " /proc/mounts; then e="Datenplatte nicht eingehaengt"
+  elif [ -f /tmp/fsck.$p ]; then e="Dateisystem der Sicherungsplatte ist beschaedigt"
+  # sonst nur lesend eingehaengt: nur fuer die Dauer der Sicherung beschreibbar
+  elif [ $mo = ro ] && ! mount -o remount,rw $m 2>/dev/null; then e="Sicherungsplatte ist nicht beschreibbar"
+  else case "$(fstype $p)" in vfat|exfat|ntfs) o="-rt --modify-window=2";; *) o=-a;; esac
+    r=$(mkdir -p "$d/aktuell" "$d/alt" && nice -n 10 rsync $o --delete --backup --backup-dir="$d/alt/$(date +%Y%m%d-%H%M)" --exclude=/opt --exclude=/lost+found /mnt/data/ "$d/aktuell/" 2>&1); rc=$?
+    case $rc in 0|24) ls "$d/alt" | head -n -30 | while read x; do rm -rf "$d/alt/$x"; done;; *) e="unvollstaendig ($rc): $(printf '%s' "$r" | tail -3)";; esac  # 24 = Datei waehrenddessen verschwunden
+    sync; [ $mo = ro ] && mount -o remount,ro $m; fi
+  if [ -n "$e" ]; then echo "Fehler $(date '+%d.%m. %H:%M'): $e" > /cfg/backup.last; notify "Sicherung fehlgeschlagen" "$e"; else echo "OK $(date '+%d.%m.%Y %H:%M')" > /cfg/backup.last; klog "sicherung: fertig auf $p"; fi
+  rm -f /tmp/backup.run ) 8>/tmp/backup.lock; }
 
 # --- USV (upsc aus Entware nut): bei Akkubetrieb unter UPS_MIN % herunterfahren ---
 ups_check() { command -v upsc >/dev/null && [ -n "$UPS" ] || return 0
@@ -229,16 +266,19 @@ apply_mtu() { m=${MTU:-1500}; ip link set eth0 mtu $m || return 1; [ "$m" = 1500
 apply_schedule() { mkdir -p /var/spool/cron/crontabs; : > /var/spool/cron/crontabs/root
   [ -n "$SCHED_OFF" ] && echo "${SCHED_OFF#*:} ${SCHED_OFF%%:*} * * ${SCHED_DAYS:-*} . /lib/nsa325.sh; cfg_load; notify 'Zeitplan: ausschalten' ''; nas_poweroff" >> /var/spool/cron/crontabs/root
   [ -n "$MIRROR_TIME" ] && [ -n "$PEER_HOST" ] && echo "${MIRROR_TIME#*:} ${MIRROR_TIME%%:*} * * * . /lib/nsa325.sh; cfg_load; mirror_push" >> /var/spool/cron/crontabs/root
-  echo "0 4 * * * . /lib/nsa325.sh; cfg_load; smart_check" >> /var/spool/cron/crontabs/root
+  [ -n "$BACKUP_TIME" ] && [ -n "$BACKUP_DEV" ] && echo "${BACKUP_TIME#*:} ${BACKUP_TIME%%:*} * * * . /lib/nsa325.sh; cfg_load; backup_run" >> /var/spool/cron/crontabs/root
+  echo "7 * * * * . /lib/nsa325.sh; cfg_load; disk_check" >> /var/spool/cron/crontabs/root
   echo "30 4 * * * . /lib/nsa325.sh; cfg_load; ntp_sync" >> /var/spool/cron/crontabs/root
   [ "$ADBLOCK" = 1 ] && echo "45 4 * * 1 . /lib/nsa325.sh; cfg_load; ad_update" >> /var/spool/cron/crontabs/root
   echo "* * * * * . /lib/nsa325.sh; cfg_load; ups_check" >> /var/spool/cron/crontabs/root
   killall crond 2>/dev/null; crond -c /var/spool/cron/crontabs; }
 # --- Verbund: zwei Geraete mit gemeinsamem Schluessel (CLUSTER_KEY), Steuerung ueber die API ---
 h256() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+sig() { h256 "$CLUSTER_KEY:$(h256 "$CLUSTER_KEY:$1")"; }
+peer_drop() { rm -f /cfg/peer_key; start_base_services; }  # Partner darf nicht mehr spiegeln
 peer_call() { # aktion [weitere=post&daten]
   [ -n "$PEER_HOST" ] && [ -n "$CLUSTER_KEY" ] || return 1; t=$(date +%s)
-  wget -q -T 8 -O - --post-data "t=$t&h=$(h256 "$CLUSTER_KEY:$t:$1")${2:+&$2}" "http://$PEER_HOST:${PEER_PORT:-80}/cgi-bin/api?a=$1" 2>/dev/null; }
+  wget -q -T 8 -O - --post-data "t=$t&h=$(sig "$t:$1:$2")&$2" "http://$PEER_HOST:${PEER_PORT:-80}/cgi-bin/api?a=$1" 2>/dev/null; }
 
 # Download-Verbund: abwechselnd lokal und auf dem Partnergeraet laden (doppelter Gesamtdurchsatz)
 DL=/mnt/data/downloads
@@ -260,16 +300,24 @@ dl_list() { for q in $DL/.q/[0-9]*; do [ -f "$q" ] || continue; case $q in *.st)
   { read u; read n; } < $q; st=$(cat $q.st 2>/dev/null || echo laeuft); sz=$(ls -l "$DL/$n" 2>/dev/null | awk '{print $5}')
   printf '{"id":"%s","name":"%s","url":"%s","state":"%s","size":"%s"},' "${q##*/}" "$(js "$n")" "$(js "$u")" "$st" "${sz:-0}"; done; }
 
-# Spiegel: Ordner der Datenplatte zum Partner streamen (tar | nc), Ziel dort /mnt/data/mirror/<host>
-# shortcut: Vollkopie ohne Verschluesselung im LAN; mit dbclient/rsync im naechsten Build inkrementell und per SSH
-mirror_push() {
-  r=$(peer_call mirror_recv "from=$(hostname)") || { klog "spiegel: Partner nicht erreichbar"; return 1; }
-  case "$r" in *'"ok":true'*) ;; *) klog "spiegel: Partner lehnt ab: $r"; return 1;; esac
-  sleep 1; tar cf - -C /mnt/data --exclude=./mirror --exclude=./opt ${MIRROR_DIRS:-.} 2>/dev/null | nc "$PEER_HOST" 7325
-  klog "spiegel: zu $PEER_HOST uebertragen"; date '+%F %T' > /tmp/mirror.last; }
-mirror_recv() { # vom Partner ausgeloest
-  grep -q " /mnt/data .*rw," /proc/mounts || return 1; d=/mnt/data/mirror/$1; mkdir -p "$d"
-  ( timeout 3600 nc -l -p 7325 | tar xf - -C "$d"; klog "spiegel: von $1 empfangen" ) >/dev/null 2>&1 & }
+# Spiegel: Ordner der Datenplatte per rsync ueber SSH zum Partner, Ziel dort /mnt/data/mirror/<host>.
+# Die Schluessel beider Seiten gehen ueber die mit CLUSTER_KEY gesicherte API
+pubkey() { dropbearkey -y -f $1 2>/dev/null | grep '^ssh-' | cut -d' ' -f1,2; }
+mirror_push() { ( flock -n 7 || exit 0; e=; k=/cfg/dropbear/mirror_ed25519; mkdir -p /cfg/dropbear /tmp/mirror/.ssh
+  [ -f $k ] || dropbearkey -t ed25519 -f $k >/dev/null 2>&1
+  r=$(peer_call mirror_recv "from=$(hostname)&key=$(pubkey $k | sed 's/+/%2B/g; s/ /%20/g')"); hk=$(printf '%s' "$r" | sed -n 's/.*"hk":"\([^"]*\)".*/\1/p')
+  if [ -z "$r" ]; then e="Partner nicht erreichbar"; elif [ -z "$hk" ]; then e="Partner lehnt ab: $r"
+  elif [ "$(printf '%s' "$r" | sed -n 's/.*"s":"\([^"]*\)".*/\1/p')" != "$(sig "hk:$hk")" ]; then e="Antwort des Partners ist nicht echt"
+  elif ! grep -q " /mnt/data " /proc/mounts; then e="Datenplatte nicht eingehaengt"
+  else echo "$PEER_HOST $hk" > /tmp/mirror/.ssh/known_hosts
+    r=$(cd /mnt/data && HOME=/tmp/mirror nice -n 10 rsync -aR --exclude=/mirror --exclude=/opt --exclude=/lost+found -e "dbclient -i $k" ${MIRROR_DIRS:-.} "root@$PEER_HOST:." 2>&1 </dev/null); rc=$?
+    case $rc in 0|24) ;; *) e="unvollstaendig ($rc): $(printf '%s' "$r" | tail -3)";; esac; fi
+  if [ -n "$e" ]; then notify "Spiegelung fehlgeschlagen" "$e"; else klog "spiegel: zu $PEER_HOST uebertragen"; date '+%F %T' > /tmp/mirror.last; fi ) 7>/tmp/mirror.lock; }
+mirror_recv() { # host schluessel -> eigener Hostschluessel
+  grep -q " /mnt/data .*rw," /proc/mounts || return 1
+  l="command=\"/bin/sh /lib/mirror-recv.sh $1\",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding $2"
+  [ "$(cat /cfg/peer_key 2>/dev/null)" = "$l" ] || echo "$l" > /cfg/peer_key
+  start_base_services >/dev/null 2>&1; K=/cfg/dropbear; cfg_persistent || K=/tmp/dropbear; pubkey $K/host_ed25519; }
 
 # Neuer Download: bei Verbund jeden zweiten an den Partner geben (lokal, wenn er nicht antwortet)
 dl_route() { # url [dateiname] -> gibt "partner" oder "lokal" aus
@@ -306,6 +354,7 @@ smb_apply() { s=/opt/etc/init.d/S91smb; [ -x /opt/sbin/smbd ] || return 0
  force user = root
  read only = no
 C
+  [ -n "$BACKUP_DEV" ] && printf '[backup]\n path = /mnt/backup\n valid users = admin\n force user = root\n read only = yes\n' >> /opt/etc/samba/smb.conf
   printf '%s\n%s\n' "$WEB_PASS" "$WEB_PASS" | smbpasswd -a -s admin >/dev/null 2>&1
   if pidof smbd >/dev/null; then killall -HUP smbd; else smbd -D; nmbd -D; fi
   command -v wsdd2 >/dev/null && ! pidof wsdd2 >/dev/null && wsdd2 -d -N "$(echo "$HOSTNAME" | cut -c1-15)" 2>/dev/null; }

@@ -8,6 +8,7 @@ BB_VER=${BB_VER:-1.37.0}
 DB_VER=${DB_VER:-2025.88}
 UB_VER=${UB_VER:-2025.10}
 E2_VER=${E2_VER:-1.47.3}
+RS_VER=${RS_VER:-3.5.2}
 BUILD=${BUILD:-local}
 CROSS=${CROSS:-arm-linux-gnueabi-}
 J=$(nproc)
@@ -47,12 +48,19 @@ fetch https://github.com/u-boot/u-boot/archive/refs/tags/v$UB_VER.tar.gz ub.tar.
   make -s tools-only_defconfig
   make -s -j"$J" CROSS_COMPILE=$CROSS envtools HOSTLDFLAGS=-static )
 
-# --- mke2fs fuer ext4 (BusyBox kann nur ext2) ---
+# --- mke2fs und e2fsck fuer ext4 (BusyBox kann nur ext2) ---
 fetch https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2_VER/e2fsprogs-$E2_VER.tar.xz e2.tar.xz
 [ -d e2fsprogs-$E2_VER ] || tar xJf e2.tar.xz
 ( cd e2fsprogs-$E2_VER
   [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-nls --disable-uuidd --disable-fuse2fs --disable-debugfs --disable-imager --disable-resizer --disable-defrag --without-libarchive CFLAGS=-Os LDFLAGS=-static
-  make -s -j"$J" libs; make -s -C misc mke2fs; ${CROSS}strip misc/mke2fs )
+  make -s -j"$J" libs; make -s -C misc mke2fs; make -s -C e2fsck e2fsck; ${CROSS}strip misc/mke2fs e2fsck/e2fsck )
+
+# --- rsync fuer Sicherung und Spiegel ---
+fetch https://download.samba.org/pub/rsync/src/rsync-$RS_VER.tar.gz rs.tar.gz
+[ -d rsync-$RS_VER ] || tar xzf rs.tar.gz
+( cd rsync-$RS_VER
+  [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --disable-md2man --disable-iconv --disable-acl-support --disable-xattr-support --with-included-popt --with-included-zlib CFLAGS=-Os LDFLAGS=-static
+  make -s -j"$J" rsync; ${CROSS}strip rsync )
 
 # --- Root-Dateisystem ---
 rm -rf "$R"; cp -a "$TOP/rootfs" "$R"
@@ -63,9 +71,10 @@ install -m755 dropbear-$DB_VER/dropbearmulti "$R/bin/dropbearmulti"
 for p in dropbear dbclient dropbearkey scp ssh; do ln -sf dropbearmulti "$R/bin/$p"; done
 install -m755 u-boot-$UB_VER/tools/env/fw_printenv "$R/bin/fw_printenv"; ln -sf fw_printenv "$R/bin/fw_setenv"
 rm -f "$R/sbin/mke2fs"; install -m755 e2fsprogs-$E2_VER/misc/mke2fs "$R/sbin/mke2fs"
+rm -f "$R/sbin/e2fsck"; install -m755 e2fsprogs-$E2_VER/e2fsck/e2fsck "$R/sbin/e2fsck"; install -m755 rsync-$RS_VER/rsync "$R/usr/bin/rsync"
 chmod 755 "$R/init" "$R/etc/rc.sh" "$R/etc/rc.shutdown" "$R/etc/udhcpc.sh" "$R"/www/cgi-bin/*
-echo "$BUILD" > "$R/etc/zy-build"
-for b in bin/busybox bin/dropbearmulti bin/fw_printenv sbin/mke2fs; do file -L "$R/$b" | grep -q 'statically linked' || { echo "$b ist nicht statisch gelinkt" >&2; exit 1; }; done
+chmod 600 "$R/etc/shadow"; echo "$BUILD" > "$R/etc/zy-build"
+for b in bin/busybox bin/dropbearmulti bin/fw_printenv sbin/mke2fs sbin/e2fsck usr/bin/rsync; do file -L "$R/$b" | grep -q 'statically linked' || { echo "$b ist nicht statisch gelinkt" >&2; exit 1; }; done
 cat > "$W/initramfs.list" <<EOF
 dir /dev 755 0 0
 nod /dev/console 600 0 0 c 5 1
@@ -106,6 +115,8 @@ EOF
 make -s ARCH=arm CROSS_COMPILE=$CROSS mvebu_v5_defconfig
 sh "$TOP/kernel-options.sh" | while read -r o; do scripts/config $o; done
 scripts/config --set-str INITRAMFS_SOURCE "$R $W/initramfs.list"
+# Dateien gehoeren im Image root: Dropbear verweigert sonst den Schluessel in /root/.ssh
+scripts/config --set-val INITRAMFS_ROOT_UID $(id -u) --set-val INITRAMFS_ROOT_GID $(id -g)
 make -s ARCH=arm CROSS_COMPILE=$CROSS olddefconfig
 make -s -j"$J" ARCH=arm CROSS_COMPILE=$CROSS zImage marvell/kirkwood-nsa325.dtb
 D=arch/arm/boot/dts/marvell/kirkwood-nsa325.dtb
