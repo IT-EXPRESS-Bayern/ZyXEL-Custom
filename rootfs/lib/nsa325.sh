@@ -1,7 +1,8 @@
 # Gemeinsame Funktionen fuer init und Weboberflaeche (busybox sh)
 CFG=/cfg/nsa325.conf
 klog() { echo "nsa325: $*" > /dev/kmsg 2>/dev/null; }
-cfg_load() { . /etc/nsa325.defaults; [ -f $CFG ] && . $CFG; }
+# DATA_UUID legt die Datenplatte fest; welchen Namen (sda1 ...) sie gerade hat, ermittelt mount_all
+cfg_load() { . /etc/nsa325.defaults; [ -f $CFG ] && . $CFG; [ -n "$DATA_UUID" ] && [ -f /tmp/data.dev ] && DATA_DEV=$(cat /tmp/data.dev); return 0; }
 # Wert pruefen: nur harmlose Zeichen, damit die Datei sicher per "." geladen werden kann
 cfg_ok() { case "$1" in *[!A-Za-z0-9._:/@,+=?\&%~*\ -]*) return 1;; esac; }
 rx_ok() { cfg_ok "$1" && echo "$1" | grep -qE "^($2)$"; }
@@ -11,7 +12,8 @@ cfg_valid() { case "$1" in
   SCHED_ON|SCHED_OFF|MIRROR_TIME|BACKUP_TIME) rx_ok "$2" '|([01][0-9]|2[0-3]):[0-5][0-9]';;
   SCHED_DAYS) rx_ok "$2" '[0-9*,/-]*';; HOSTNAME) rx_ok "$2" '[A-Za-z0-9][A-Za-z0-9-]{0,62}';;
   WEB_PORT|WG_PORT) rx_ok "$2" '[1-9][0-9]{0,4}' && [ "$2" -le 65535 ];; DATA_DEV) rx_ok "$2" '|sd[a-z][0-9]{0,2}';;
-  BACKUP_DEV) rx_ok "$2" '[A-Za-z0-9-]*';;
+  BACKUP_DEV|DATA_UUID) rx_ok "$2" '[A-Za-z0-9-]*';;
+  SHARES) rx_ok "$2" '|[A-Za-z0-9-]+:[A-Za-z0-9_-]{1,32}( [A-Za-z0-9-]+:[A-Za-z0-9_-]{1,32})*';;
   *) cfg_ok "$2";; esac; }
 cfg_set() { # key value
   case "$1" in *[!A-Z0-9_]*|"") return 1;; esac
@@ -78,8 +80,9 @@ apply_time() { export TZ; echo "$TZ" > /etc/TZ; hwclock -s -u 2>/dev/null; ( sle
 ntp_sync() { timeout 60 ntpd -q -n -p "$NTP" >/dev/null 2>&1 && hwclock -w -u; }
 
 # --- Platten ---
-# MOUNTS="sda1:rw sdb3:ro"; nicht gelistete Partitionen werden nur lesend eingehaengt
-mount_mode() { for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] && { echo "${e#*:}"; return; }; done; echo ro; }
+# MOUNTS="<uuid>:rw sdb3:ro"; nicht gelistete Partitionen werden nur lesend eingehaengt.
+# UUID zuerst, weil sda/sdb/sdc mit USB-Platten bei jedem Start anders verteilt sein koennen; Geraetenamen nur aus alten Einstellungen
+mount_mode() { local e k; for k in "$(blk $1 UUID)" $1; do [ -n "$k" ] && for e in $MOUNTS; do [ "${e%%:*}" = "$k" ] && { echo "${e#*:}"; return; }; done; done; echo ro; }
 # Partitionen einer Platte; ohne Partitionstabelle zaehlt die ganze Platte als eine
 parts_of() { set -- "$1" /sys/block/$1/$1[0-9]*; [ -e "$2" ] || { echo $1; return; }; shift; for p; do echo ${p##*/}; done; }
 # Dateisystem, gemerkt je Geraet: sonst weckt jede Statusabfrage schlafende Platten
@@ -93,24 +96,42 @@ fs_check() { # partition [-fy]
   printf '%s\n' "$o" | tail -20 > /tmp/fsck.$1; klog "$1: Dateisystem beschaedigt, Reparatur fehlgeschlagen"; return 1; }
 fs_repair() { echo $1 > /tmp/fsck.run; ( flock 9; fs_check $1 -fy && klog "$1: Pruefung abgeschlossen, Dateisystem in Ordnung" ) 9>/tmp/mount.lock; rm -f /tmp/fsck.run; mount_all; smb_apply; }
 mounted() { awk -v d=/dev/$1 '$1==d{print $2}' /proc/mounts | sed '1!G;h;$!d'; }  # letzter Einhaengepunkt zuerst
-mount_set() { n=; for e in $MOUNTS; do [ "${e%%:*}" = "$1" ] || n="$n $e"; done; n="$n $1:$2"; cfg_set MOUNTS "${n# }"; cfg_load; }
+mount_set() { local e n u; n=; u=$(blk $1 UUID); for e in $MOUNTS; do case "${e%%:*}" in "$1"|"$u") ;; *) n="$n $e";; esac; done; n="$n ${u:-$1}:$2"; cfg_set MOUNTS "${n# }"; cfg_load; }
+data_set() { cfg_set DATA_DEV "$1" || return 1; cfg_set DATA_UUID "$([ -n "$1" ] && blk $1 UUID)"; echo "$1" > /tmp/data.dev; cfg_load; }
+# SHARES="<uuid>:<name> ...": weitere Platten als eigene Netzwerkfreigabe. Jede liegt fest unter /mnt/freigabe/<name>,
+# so landet eine offene Verbindung nach dem Umstecken nie auf einer anderen Platte
+share_of() { local e u; u=$(blk $1 UUID); [ -n "$u" ] && for e in $SHARES; do [ "${e%%:*}" = "$u" ] && { echo "${e#*:}"; return; }; done; }
+share_mount() { local e n p t
+  for t in /mnt/freigabe/*; do [ -d "$t" ] || continue; n=${t##*/}; p=; for e in $SHARES; do [ "${e#*:}" = "$n" ] && p=$(by_uuid ${e%%:*}); done
+    [ -n "$p" ] && grep -q "^/dev/$p $t " /proc/mounts || { umount -l $t; rmdir $t; } 2>/dev/null; done
+  for e in $SHARES; do n=${e#*:}; t=/mnt/freigabe/$n; p=$(by_uuid ${e%%:*}) && grep -q "^/dev/$p /mnt/$p " /proc/mounts || continue
+    grep -q " $t " /proc/mounts || { mkdir -p $t; mount --bind /mnt/$p $t || rmdir $t; }; done; }
 mount_all() { ( flock 9
+  [ -n "$DATA_UUID" ] && { DATA_DEV=$(by_uuid $DATA_UUID); echo "$DATA_DEV" > /tmp/data.dev; }
   for b in /sys/block/sd?; do [ -e "$b" ] || continue; for d in $(parts_of ${b##*/}); do
     grep -q " /mnt/$d " /proc/mounts && continue
     t=$(fstype $d); o=noatime
-    case "$t" in ext2|ext3|ext4|exfat|xfs|btrfs) ;; vfat) o=$o,utf8;; ntfs) t=ntfs3;; *) continue;; esac
+    case "$t" in ext2|ext3|ext4|exfat|xfs|btrfs) ;; vfat) o=$o,utf8;; ntfs) t=ntfs3; o=$o,iocharset=utf8;; *) continue;; esac
     m=$(mount_mode $d); [ "$m" = off ] && continue
     case "$m:$t" in rw:ext?) fs_check $d || { m=ro; ( sleep 30; notify "Dateisystem auf $d beschaedigt, nur lesend eingehaengt" "$(cat /tmp/fsck.$d)" ) 9>&- & };; esac
-    mkdir -p /mnt/$d; mount -t "$t" -o "$m",$o /dev/$d /mnt/$d 2>/dev/null && klog "$d ($t) $m eingehaengt"
+    mkdir -p /mnt/$d; if mount -t "$t" -o "$m",$o /dev/$d /mnt/$d 2>/dev/null; then klog "$d ($t) $m eingehaengt"
+    # NTFS nach unsauberem Abziehen: Schreiben wird verweigert, Lesen geht
+    elif [ $m = rw ] && mount -t "$t" -o ro,$o /dev/$d /mnt/$d 2>/dev/null; then klog "$d ($t) laesst sich nicht beschreibbar einhaengen, nur lesend"
+    else klog "$d ($t) laesst sich nicht einhaengen"; fi
   done; done
   [ -n "$DATA_DEV" ] && grep -q " /mnt/$DATA_DEV " /proc/mounts && ! grep -q " /mnt/data " /proc/mounts && { mkdir -p /mnt/data; mount --bind /mnt/$DATA_DEV /mnt/data; }
   if [ "$OPT_STORE" != nand ] && [ "$OPT_ON_DATA" = 1 ] && grep -q " /mnt/data .*rw," /proc/mounts; then mkdir -p /mnt/data/opt; mount --bind /mnt/data/opt /opt; fi
+  # Einstellungen aus aelteren Builds: interne Datenplatte einmalig auf ihre UUID festlegen
+  [ -z "$DATA_UUID" ] && [ -n "$DATA_DEV" ] && grep -q "^/dev/$DATA_DEV /mnt/data " /proc/mounts && ! on_usb $DATA_DEV && [ -n "$(blk $DATA_DEV UUID)" ] && { mount_set $DATA_DEV $(mount_mode $DATA_DEV); data_set $DATA_DEV; }
   p=$(by_uuid "$BACKUP_DEV") && ln -sfn /mnt/$p/Zy-Backup /mnt/backup  # Freigabe "backup"
-) 9>/tmp/mount.lock; }
+  share_mount
+) 9>/tmp/mount.lock; cfg_load; }
+on_usb() { readlink -f /sys/block/${1%%[0-9]*} | grep -q /usb; }
 # USB-Datentraeger im Betrieb: neue einhaengen, abgezogene aufraeumen
-hotplug_loop() { old=$(cat /proc/partitions); while sleep 5; do new=$(cat /proc/partitions); [ "$new" = "$old" ] && continue; old=$new; sleep 2; cfg_load
-  for x in $(awk '$1~/^\/dev\/sd/{print $1}' /proc/mounts | sort -u); do [ -b $x ] || { for y in $(mounted ${x##*/}); do umount -l $y; done; klog "${x##*/} entfernt"; }; done
-  mount_all; apply_spindown; pidof smbd >/dev/null || smb_apply; done; }
+# old ist anfangs leer: der erste Durchlauf holt Platten nach, die waehrend des Starts erst spaeter bereit waren
+hotplug_loop() { old=; while sleep 5; do new=$(cat /proc/partitions); [ "$new" = "$old" ] && continue; old=$new; sleep 2; cfg_load
+  for x in $(awk '$1~/^\/dev\/sd/{print $1}' /proc/mounts | sort -u); do [ -b $x ] || { for y in $(mounted ${x##*/}); do umount -l $y; case $y in /mnt/*) rmdir $y 2>/dev/null;; esac; done; klog "${x##*/} entfernt"; }; done
+  mount_all; apply_spindown; smb_apply; done; }
 
 # --- Dienste ---
 start_base_services() {
@@ -192,7 +213,7 @@ temp_guard() { warned=; hot=0; fanw=; sleep 120; while :; do cfg_load; t=$(temp_
 # --- Copy-Taste: USB-Datentraeger nach /mnt/data/usbcopy/DATUM kopieren ---
 usb_copy() {
   [ -f /tmp/usbcopy.run ] && return; : > /tmp/usbcopy.run; led nsa325:green:copy timer
-  mount_all; src=; for p in /sys/block/sd?; do readlink -f $p | grep -q /usb && for q in $(parts_of ${p##*/}); do grep -q "^/dev/$q " /proc/mounts && src=$q && break 2; done; done
+  mount_all; src=; for p in /sys/block/sd?; do on_usb ${p##*/} && for q in $(parts_of ${p##*/}); do [ -z "$(share_of $q)" ] && grep -q "^/dev/$q " /proc/mounts && src=$q && break 2; done; done
   dst=/mnt/data/usbcopy/$(date +%Y%m%d-%H%M)
   if [ -n "$src" ] && grep -q " /mnt/data .*rw," /proc/mounts && grep -q "^/dev/$src " /proc/mounts && mkdir -p $dst && cp -a /mnt/$src/. $dst/ && sync; then
     klog "usbcopy: $src -> $dst"; led nsa325:green:copy default-on
@@ -216,16 +237,17 @@ smart_check() { command -v smartctl >/dev/null || return 0; mkdir -p /cfg/smart
 # --- Sicherung der Datenplatte auf eine zweite Platte: "aktuell" ist der letzte Stand, "alt" sammelt geaenderte und geloeschte Dateien ---
 backup_run() { ( flock -n 8 || exit 0; : > /tmp/backup.run; e=; p=$(by_uuid "$BACKUP_DEV"); m=/mnt/$p; d=$m/Zy-Backup/$(hostname)
   mo=$(awk -v m=$m '$2==m{split($4,o,",");print o[1]}' /proc/mounts)
+  cs=; [ "$(fstype $p)" = ntfs ] && cs=,iocharset=utf8  # ntfs3 verlangt beim Umhaengen denselben Zeichensatz
   if [ -z "$p" ] || [ -z "$mo" ]; then e="Sicherungsplatte fehlt oder ist nicht eingehaengt"
   elif [ ${p%%[0-9]*} = ${DATA_DEV%%[0-9]*} ]; then e="Ziel liegt auf der Datenplatte selbst"
   elif ! grep -q "^/dev/$DATA_DEV /mnt/data " /proc/mounts; then e="Datenplatte nicht eingehaengt"
   elif [ -f /tmp/fsck.$p ]; then e="Dateisystem der Sicherungsplatte ist beschaedigt"
   # sonst nur lesend eingehaengt: nur fuer die Dauer der Sicherung beschreibbar
-  elif [ $mo = ro ] && ! mount -o remount,rw $m 2>/dev/null; then e="Sicherungsplatte ist nicht beschreibbar"
+  elif [ $mo = ro ] && ! mount -o remount,rw$cs $m 2>/dev/null; then e="Sicherungsplatte ist nicht beschreibbar"
   else case "$(fstype $p)" in vfat|exfat|ntfs) o="-rt --modify-window=2";; *) o=-a;; esac
     r=$(mkdir -p "$d/aktuell" "$d/alt" && nice -n 10 rsync $o --delete --backup --backup-dir="$d/alt/$(date +%Y%m%d-%H%M)" --exclude=/opt --exclude=/lost+found /mnt/data/ "$d/aktuell/" 2>&1); rc=$?
     case $rc in 0|24) ls "$d/alt" | head -n -30 | while read x; do rm -rf "$d/alt/$x"; done;; *) e="unvollstaendig ($rc): $(printf '%s' "$r" | tail -3)";; esac  # 24 = Datei waehrenddessen verschwunden
-    sync; [ $mo = ro ] && mount -o remount,ro $m; fi
+    sync; [ $mo = ro ] && mount -o remount,ro$cs $m; fi
   if [ -n "$e" ]; then echo "Fehler $(date '+%d.%m. %H:%M'): $e" > /cfg/backup.last; notify "Sicherung fehlgeschlagen" "$e"; else echo "OK $(date '+%d.%m.%Y %H:%M')" > /cfg/backup.last; klog "sicherung: fertig auf $p"; fi
   rm -f /tmp/backup.run ) 8>/tmp/backup.lock; }
 
@@ -325,13 +347,14 @@ dl_route() { # url [dateiname] -> gibt "partner" oder "lokal" aus
   if [ "${DL_SPLIT:-1}" = 1 ] && [ -n "$PEER_HOST" ] && [ $((n % 2)) = 1 ]; then
     e=$(printf '%s' "$1" | sed 's/%/%25/g; s/&/%26/g; s/+/%2B/g; s/ /%20/g'); case "$(peer_call peer_dl "url=$e")" in *'"ok":true'*) echo partner; return 0;; esac; fi
   dl_start "$1" "$2" && echo lokal; }
-# --- Windows-Freigabe: Samba aus Entware, Freigabe "data" = /mnt/data, Benutzer admin mit dem Web-Passwort ---
+# --- Windows-Freigabe: Samba aus Entware, Freigabe "data" = /mnt/data, dazu SHARES, Benutzer admin mit dem Web-Passwort ---
 smb_users() { # Entware-glibc liest Konten aus /opt/etc
   grep -q '^admin:' /opt/etc/passwd || echo 'admin:x:1000:1000:admin:/mnt/data:/opt/bin/false' >> /opt/etc/passwd
   grep -q '^admin:' /opt/etc/group || echo 'admin:x:1000:' >> /opt/etc/group; touch /opt/etc/samba/smbpasswd; chmod 600 /opt/etc/samba/smbpasswd; }
-smb_apply() { s=/opt/etc/init.d/S91smb; [ -x /opt/sbin/smbd ] || return 0
+smb_share() { printf '[%s]\n path = %s\n valid users = admin\n force user = root\n read only = %s\n' $1 $2 $3 >> /opt/etc/samba/smb.conf; }  # name pfad nur-lesen
+smb_apply() { local e m t; s=/opt/etc/init.d/S91smb; [ -x /opt/sbin/smbd ] || return 0
   if [ "$SMB" != 1 ]; then killall smbd nmbd wsdd2 2>/dev/null; chmod -x $s /opt/etc/init.d/S*wsdd2 2>/dev/null; return 0; fi
-  grep -q " /mnt/data " /proc/mounts || { klog "smb: /mnt/data nicht eingehaengt, Freigabe nicht gestartet"; return 0; }
+  grep -qE " /mnt/(data|freigabe/[^ ]*) " /proc/mounts || pidof smbd >/dev/null || { klog "smb: keine freigegebene Platte eingehaengt, Freigabe nicht gestartet"; return 0; }
   smb_users; chmod +x $s /opt/etc/init.d/S*wsdd2 2>/dev/null; mkdir -p /opt/var/lib/samba/private /opt/var/run/samba/ncalrpc /opt/var/cache/samba /opt/var/log/samba
   cat > /opt/etc/samba/smb.conf <<C
 [global]
@@ -348,13 +371,14 @@ smb_apply() { s=/opt/etc/init.d/S91smb; [ -x /opt/sbin/smbd ] || return 0
  disable spoolss = yes
  log level = 0
  dos charset = ASCII
-[data]
- path = /mnt/data
- valid users = admin
- force user = root
- read only = no
 C
-  [ -n "$BACKUP_DEV" ] && printf '[backup]\n path = /mnt/backup\n valid users = admin\n force user = root\n read only = yes\n' >> /opt/etc/samba/smb.conf
+  # nur eingehaengte Platten freigeben, sonst schriebe Windows in den Arbeitsspeicher
+  grep -q " /mnt/data " /proc/mounts && smb_share data /mnt/data no
+  for e in $SHARES; do t=/mnt/freigabe/${e#*:}; m=$(awk -v t=$t '$2==t{split($4,o,",");print o[1]}' /proc/mounts); [ -n "$m" ] || continue
+    smb_share ${e#*:} $t $([ $m = rw ] && echo no || echo yes)
+    # die Sicherung bleibt nur ueber "backup" und nur lesend erreichbar
+    [ "${e%%:*}" = "$BACKUP_DEV" ] && echo ' veto files = /Zy-Backup/' >> /opt/etc/samba/smb.conf; done
+  [ -n "$BACKUP_DEV" ] && smb_share backup /mnt/backup yes
   printf '%s\n%s\n' "$WEB_PASS" "$WEB_PASS" | smbpasswd -a -s admin >/dev/null 2>&1
   if pidof smbd >/dev/null; then killall -HUP smbd; else smbd -D; nmbd -D; fi
   command -v wsdd2 >/dev/null && ! pidof wsdd2 >/dev/null && wsdd2 -d -N "$(echo "$HOSTNAME" | cut -c1-15)" 2>/dev/null; }

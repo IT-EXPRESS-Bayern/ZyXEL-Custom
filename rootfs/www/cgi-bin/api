@@ -51,7 +51,7 @@ authed || out '{"ok":false,"auth":true,"msg":"Anmeldung noetig"}'
 find $SD -name 's.*' -mmin +720 -delete 2>/dev/null
 
 # Partition ueberall aushaengen; scheitert, wenn sie benutzt wird
-part_free() { [ ! -f /tmp/fsck.run ] || err "Es laeuft schon eine Pruefung"; [ "$1" = "$DATA_DEV" ] && killall smbd nmbd 2>/dev/null && sleep 1
+part_free() { [ ! -f /tmp/fsck.run ] || err "Es laeuft schon eine Pruefung"; { [ "$1" = "$DATA_DEV" ] || [ -n "$(share_of $1)" ]; } && killall smbd nmbd 2>/dev/null && sleep 1
   for mp in $(mounted $1); do umount "$mp" 2>/dev/null; done
   [ -z "$(mounted $1)" ] || { mount_all; smb_apply; err "Partition ist in Benutzung, nichts geaendert"; }; }
 
@@ -74,7 +74,7 @@ status)
       psz=$(( $(rd $p/size) / 2048 )); typ=$(fstype $pn)
       mp=$(awk -v d=/dev/$pn '$1==d{print $2; exit}' /proc/mounts); mo=$(awk -v d=/dev/$pn '$1==d{split($4,o,",");print o[1]; exit}' /proc/mounts)
       used=; total=; [ -n "$mp" ] && set -- $(df -k "$mp" | awk 'NR==2{print $2, $3}') && total=$1 && used=$2
-      parts="$parts{\"name\":\"$pn\",\"mb\":$psz,\"type\":\"$(js "$typ")\",\"uuid\":\"$(js "$(blk $pn UUID)")\",\"bad\":$([ -f /tmp/fsck.$pn ] && echo true || echo false),\"mount\":\"$(js "$mp")\",\"mode\":\"$mo\",\"cfgmode\":\"$(mount_mode $pn)\",\"kb_total\":\"$total\",\"kb_used\":\"$used\"},"
+      parts="$parts{\"name\":\"$pn\",\"mb\":$psz,\"type\":\"$(js "$typ")\",\"uuid\":\"$(js "$(blk $pn UUID)")\",\"bad\":$([ -f /tmp/fsck.$pn ] && echo true || echo false),\"mount\":\"$(js "$mp")\",\"mode\":\"$mo\",\"cfgmode\":\"$(mount_mode $pn)\",\"share\":\"$(share_of $pn)\",\"kb_total\":\"$total\",\"kb_used\":\"$used\"},"
     done
     disks="$disks{\"name\":\"$d\",\"mb\":$sz,\"model\":\"$(js "$mdl")\",\"state\":\"$st\",\"parts\":[${parts%,}]},"
   done
@@ -94,7 +94,7 @@ config_set)
     [ "$k" = MAC ] && continue  # nur ueber mac_set mit doppelter Bestaetigung
     printf '%s' "$BODY" | tr '&' '\n' | grep -q "^$k=" || continue
     v=$(P $k); case $k in *_PASS) [ -n "$v" ] || continue;; esac  # leer = unveraendert
-    cfg_set "$k" "$v" || { bad="$bad $k"; continue; }
+    if [ $k = DATA_DEV ]; then data_set "$v"; else cfg_set "$k" "$v"; fi || { bad="$bad $k"; continue; }
     [ $k = WEB_PASS ] && find $SD -name 's.*' ! -name "s.$sid" -delete; done  # andere Sitzungen abmelden
   cfg_load; case "$BODY" in *ADBLOCK=*|*AD_*=*) ( ad_apply ) >/dev/null 2>&1 &;; esac; case "$BODY" in *WG=*|*WG_*=*) wg_apply;; esac; case "$BODY" in *BACKUP_DEV=*) mount_all;; esac
   apply_cpu; apply_leds; apply_spindown; apply_power; apply_schedule; start_base_services; smb_apply; ( apply_mtu ) >/dev/null 2>&1 &
@@ -114,12 +114,33 @@ mount)
   [ "$(awk -v p=/mnt/$dv '$2==p{split($4,o,",");print o[1]}' /proc/mounts)" = "$m" ] && { [ "$dv" != "$DATA_DEV" ] || grep -q "^/dev/$dv /mnt/data " /proc/mounts; } && ok "$dv: $m"
   # neue Datenplatte: alte Bindung von /mnt/data loesen
   [ "$dv" = "$DATA_DEV" ] && ! grep -q "^/dev/$dv /mnt/data " /proc/mounts && umount /mnt/data 2>/dev/null
+  # offene Windows-Verbindungen halten die Platte sonst fest
+  [ -n "$(share_of $dv)" ] && killall smbd nmbd 2>/dev/null && sleep 1
   # alle Einhaengepunkte (auch /mnt/data) in umgekehrter Reihenfolge loesen, dann neu einhaengen
   for mp in $(mounted $dv); do umount "$mp" 2>/dev/null || busy=1; done
-  mount_all; [ "$dv" = "$DATA_DEV" ] && smb_apply
+  mount_all; smb_apply
   [ -n "$busy" ] && ok "$dv: $m gespeichert, Partition ist in Benutzung: gilt nach Neustart"
   [ -f /tmp/fsck.$dv ] && err "$dv: Dateisystem beschaedigt, nur lesend eingehaengt. Bitte pruefen lassen."
+  [ $m = rw ] && grep -q "^/dev/$dv /mnt/$dv [^ ]* ro," /proc/mounts && err "$dv laesst sich nur lesend einhaengen. Bei NTFS: Platte einmal an Windows anschliessen, pruefen lassen und sicher entfernen."
   ok "$dv: $m" ;;
+
+share) # Platte als eigene Netzwerkfreigabe; leerer Name = Freigabe aufheben
+  d=$(P dev); n=$(P name); case "$d" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
+  u=$(blk $d UUID); [ -n "$u" ] || err "$d hat kein Dateisystem mit Kennung, bitte zuerst formatieren"
+  l=; for e in $SHARES; do [ "${e%%:*}" = "$u" ] && continue; l="$l $e"
+    [ "$(echo "${e#*:}" | tr A-Z a-z)" = "$(echo "$n" | tr A-Z a-z)" ] && err "Den Namen $n hat schon eine andere Freigabe"; done
+  if [ -n "$n" ]; then
+    case "$n" in -*|*[!A-Za-z0-9_-]*) err "Name: nur Buchstaben, Ziffern, - und _";; esac; [ ${#n} -le 32 ] || err "Name: hoechstens 32 Zeichen"
+    case "$(echo "$n" | tr A-Z a-z)" in data|backup|global|homes|printers|print|ipc) err "Der Name $n ist reserviert";; esac
+    [ "$d" != "$DATA_DEV" ] || err "Die Datenplatte ist schon als data freigegeben"
+    [ -n "$(mounted $d)" ] || err "$d ist nicht eingehaengt: zuerst den Modus einstellen"; l="$l $u:$n"; fi
+  cfg_set SHARES "${l# }" || err "Nicht gespeichert"
+  cfg_load; mount_all; smb_apply
+  [ -n "$n" ] || ok "Freigabe von $d aufgehoben"
+  grep -q "^/dev/$d /mnt/freigabe/$n " /proc/mounts || err "Freigabe $n gespeichert, aber nicht eingehaengt"
+  pidof smbd >/dev/null || ok "Freigabe $n gespeichert. Sichtbar, sobald die Netzwerkfreigabe eingerichtet ist (Uebersicht)."
+  grep -q "^/dev/$d /mnt/$d [^ ]* ro," /proc/mounts && ok "$d ist als $n freigegeben, nur lesend. Zum Schreiben den Modus umstellen."
+  ok "$d ist als $n freigegeben" ;;
 
 mac_set)
   m=$(P mac | tr A-F a-f); w=$m; [ -n "$m" ] || w=ORIGINAL
@@ -128,7 +149,7 @@ mac_set)
   cfg_set MAC "$m"; klog "MAC-Einstellung: ${m:-Hardware-Adresse}"
   ok "MAC-Adresse ${m:-der Hardware} gilt nach dem naechsten Neustart" ;;
 
-data_dev) d=$(P dev); cfg_set DATA_DEV "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Ungueltiges Geraet" ;;
+data_dev) d=$(P dev); data_set "$d" && ok "Datenplatte: $d (gilt nach Neustart)" || err "Ungueltiges Geraet" ;;
 
 fsck)
   d=$(P dev); case "$d" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
@@ -140,9 +161,11 @@ mkfs)
   d=$(P dev); [ "$(P confirm)" = "$d" ] || err "Bestaetigung fehlt"
   case "$d" in sd[a-z]|sd[a-z][0-9]|sd[a-z][0-9][0-9]) ;; *) err "Ungueltiges Geraet";; esac
   parts_of ${d%%[0-9]*} | grep -qx $d || err "$d gibt es nicht oder die Platte hat Partitionen"
-  part_free $d
+  u=$(blk $d UUID); isd=; [ "$d" = "$DATA_DEV" ] && isd=1; part_free $d
   r=$(mke2fs -q -F -t ext4 -m 0 -L "$(P label)" /dev/$d 2>&1); rc=$?; rm -f /tmp/fs.$d.* /tmp/fsck.$d
-  [ $rc = 0 ] && mount_set $d rw; mount_all; smb_apply; [ $rc = 0 ] && ok "$d formatiert (ext4) und beschreibbar eingehaengt" || err "$r" ;;
+  if [ $rc = 0 ]; then mount_set $d rw; [ -n "$isd" ] && data_set $d  # Formatieren vergibt eine neue UUID
+    [ -n "$u" ] && cfg_set SHARES "$(echo "$SHARES" | sed "s/^$u:/$(blk $d UUID):/; s/ $u:/ $(blk $d UUID):/")"; cfg_load; fi
+  mount_all; smb_apply; [ $rc = 0 ] && ok "$d formatiert (ext4) und beschreibbar eingehaengt" || err "$r" ;;
 
 spindown_now) for x in /dev/sd?; do hdparm -y $x >/dev/null 2>&1; done; ok "Platten schlafen" ;;
 

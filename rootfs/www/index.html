@@ -124,7 +124,7 @@ dialog{border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:
 <section id="disk" class="sec"><h2>Speicher</h2><p class="lead">Partitionen einhängen, Datenplatte wählen, Energiesparen.</p>
  <div class="grid">
   <div class="card c12"><h3>Partitionen</h3><div style="overflow-x:auto"><table><thead><tr><th>Partition</th><th>Größe</th><th>Typ</th><th style="min-width:160px">Belegt</th><th>Modus</th><th></th></tr></thead><tbody id="parts"></tbody></table></div>
-   <p class="hint">Nicht eingestellte Partitionen werden nur lesend eingehängt. Die Datenplatte liegt unter /mnt/data, Pakete dort unter /opt.</p></div>
+   <p class="hint">Nicht eingestellte Partitionen werden nur lesend eingehängt. Die Datenplatte liegt unter /mnt/data, Pakete dort unter /opt. Mit „Freigeben“ bekommt jede weitere Platte, auch per USB, einen eigenen Namen im Netzwerk und lässt sich in Windows einzeln als Laufwerk einbinden. Schreiben geht nur im Modus „lesen + schreiben“.</p></div>
   <div class="card c6"><h3>Sicherung</h3><div class="f"><label>Sicherungsplatte</label><select id="c_BACKUP_DEV"></select><label>Täglich um</label><input id="c_BACKUP_TIME" placeholder="02:00 (leer = nur von Hand)"></div>
    <div class="row mt"><button class="p" onclick="saveCfg(['BACKUP_DEV','BACKUP_TIME'])">Speichern</button><button onclick="post('backup_now')">Jetzt sichern</button><span class="k" id="bst"></span></div>
    <p class="hint">Kopiert neue und geänderte Dateien der Datenplatte in den Ordner Zy-Backup der gewählten Platte. Geänderte und gelöschte Dateien bleiben dort unter „alt“ für die letzten 30 Sicherungen erhalten. Vorhandene Dateien der Platte werden nicht angefasst. Im Netzwerk erscheint die Sicherung als Freigabe „backup“, nur lesend.</p></div>
@@ -331,10 +331,10 @@ function render(){const s=S,now=Date.now();renderFiles();$('macinfo').textConten
   dd+=`<div class="disk"><div class="dico ${d.state=='standby'?'':'ok'}">${ic('disk')}</div><div class="sp1"><div class="row"><b>${esc(d.name)}</b><span class="k">${esc(d.model)}</span><span class="sp1"></span><span class="tag">${(d.mb/1048576).toFixed(2)} TB</span><span class="tag ${d.state=='standby'?'':'ok'}">${d.state=='standby'?'schläft':'aktiv'}</span></div>
   ${tot?`<div class="bar ${pc>.9?'er':pc>.8?'wa':''}"><i style="width:${pc*100}%"></i></div><div class="k" style="margin-top:4px">${fmtB(used*1024)} von ${fmtB(tot*1024)} belegt</div>`:'<div class="k">nicht eingehängt</div>'}</div></div>`;
   for(const p of d.parts){const pct=p.kb_total?p.kb_used/p.kb_total:null,isData=C.DATA_DEV==p.name,n=esc(p.name);
-   pr+=`<tr><td><b>${n}</b> ${isData?'<span class="tag ok">Datenplatte</span>':''}<div class="k">${esc(p.mount)||'nicht eingehängt'}</div></td><td>${(p.mb/1024).toFixed(1)} GB</td><td>${esc(p.type)||'–'}${s.fsck==p.name?'<div class="tag wa">wird geprüft</div>':p.bad?'<div class="tag er">beschädigt</div>':''}</td>
+   pr+=`<tr><td><b>${n}</b> ${isData?'<span class="tag ok">Datenplatte</span>':''}${p.share?`<span class="tag ok">Freigabe ${esc(p.share)}</span>`:''}<div class="k">${esc(p.mount)||'nicht eingehängt'}</div></td><td>${(p.mb/1024).toFixed(1)} GB</td><td>${esc(p.type)||'–'}${s.fsck==p.name?'<div class="tag wa">wird geprüft</div>':p.bad?'<div class="tag er">beschädigt</div>':''}</td>
    <td>${pct!=null?`<div class="k">${fmtB(p.kb_used*1024)} / ${fmtB(p.kb_total*1024)}</div><div class="bar ${pct>.9?'er':''}"><i style="width:${pct*100}%"></i></div>`:'–'}</td>
    <td><select onchange="this.blur();post('mount',{dev:'${n}',mode:this.value})">${[['ro','nur lesen'],['rw','lesen + schreiben'],['off','aus']].map(([m,t])=>`<option value="${m}" ${p.cfgmode==m?'selected':''}>${t}</option>`).join('')}</select></td>
-   <td><div class="row" style="flex-wrap:nowrap"><button onclick="post('data_dev',{dev:'${n}'})" ${isData?'disabled':''}>Datenplatte</button>${/^ext/.test(p.type)?`<button onclick="fsck('${n}')" ${s.fsck?'disabled':''}>Prüfen</button>`:''}<button class="d" onclick="mkfs('${n}')">Formatieren</button></div></td></tr>`}}
+   <td><div class="row" style="flex-wrap:nowrap"><button onclick="post('data_dev',{dev:'${n}'})" ${isData?'disabled':''}>Datenplatte</button>${isData&&!p.share||!p.uuid?'':`<button onclick="shareSet('${n}','${esc(p.share)}')">${p.share?'Freigabe':'Freigeben'}</button>`}${/^ext/.test(p.type)?`<button onclick="fsck('${n}')" ${s.fsck?'disabled':''}>Prüfen</button>`:''}<button class="d" onclick="mkfs('${n}')">Formatieren</button></div></td></tr>`}}
  setH('dd',dd||'<span class="k">Keine Platten gefunden</span>');setH('parts',pr);
  const be=$('c_BACKUP_DEV'),bv=(be._h?be.value:C.BACKUP_DEV)||'',bl=s.disks.filter(d=>!d.parts.some(p=>p.name==C.DATA_DEV)).flatMap(d=>d.parts.filter(p=>p.uuid&&PT.includes(p.type)).map(p=>[p.uuid,`${p.name} · ${(p.mb/1024).toFixed(0)} GB ${p.type} · ${d.model}`]));
  if(C.BACKUP_DEV&&!bl.some(x=>x[0]==C.BACKUP_DEV))bl.push([C.BACKUP_DEV,'gespeicherte Platte, nicht angeschlossen']);
@@ -420,6 +420,8 @@ async function updCheck(){const o=$('updst');o.textContent='Suche ...';let r,i;t
  if(+i.build>=b){o.textContent=`Aktuell: Build ${i.build}`;return}
  o.textContent=`${r.tag_name} (Build ${b}) wird geladen ...`;const j=await api('update_url',{url:a.browser_download_url});if(j.ok&&'sha256:'+j.sha256!=a.digest){j.ok=false;j.msg='Prüfsumme stimmt nicht mit GitHub überein, nicht verwendet'}
  o.textContent=j.ok?`${r.tag_name} (Build ${b}) ist bereit`:'';showImg(j)}
+function shareSet(d,cur){ask(`Unter welchem Namen soll ${d} im Netzwerk erscheinen? Zum Beispiel hdd oder ssd.${cur?' Leer lassen hebt die Freigabe auf.':''}`,()=>{const n=val('dv').trim();if(!n&&!cur)return toast('Name fehlt',1);post('share',{dev:d,name:n})});
+ const v=$('dv');v.style.display='block';v.placeholder='Name';v.value=cur;v.focus()}
 function fsck(d){ask(`${d} prüfen und reparieren? Die Platte ist so lange nicht erreichbar, bei großen Platten auch mal eine Stunde. Das NAS dabei nicht ausschalten.`,()=>post('fsck',{dev:d}))}
 function mkfs(d){ask(`Alle Daten auf ${d} werden gelöscht. Zum Bestätigen „${d}“ eintippen.`,async()=>{toast('Formatiere '+d+' ...');const j=await api('mkfs',{dev:d,confirm:d,label:'data'}).catch(()=>({msg:'Keine Verbindung'}));toast(j.msg,!j.ok);S=await api('status');render();if(j.ok&&$('wiz').classList.contains('on')&&WS==2){WD.dev=d;WD.rw=true;wizR()}},d)}
 async function pkgList(inst){$('pout').textContent='Suche ...';const j=await api('pkg_list'+(inst?'':'&q='+encodeURIComponent(val('pq'))));$('pout').textContent=j.out||j.msg||'–'}
@@ -435,10 +437,12 @@ async function loadLog(){const j=await api('log');LOG=j.out||'';logShow()}
 function logShow(){const q=val('lf').toLowerCase(),o=$('lout'),b=o.scrollTop+o.clientHeight>=o.scrollHeight-20;o.textContent=q?LOG.split('\n').filter(l=>l.toLowerCase().includes(q)).join('\n'):LOG;if(b)o.scrollTop=1e9}
 /* --- Ansicht: einfach / Experte --- */
 function setMode(m){document.documentElement.dataset.m=m;localStorage.m=m;document.querySelectorAll('#seg a').forEach(a=>a.classList.toggle('on',a.dataset.m==m));go(location.hash.slice(1))}
+const shares=()=>[...(S.disks.some(d=>d.parts.some(p=>p.name==C.DATA_DEV&&p.mount))?['data']:[]),...S.disks.flatMap(d=>d.parts.filter(p=>p.share&&p.mount).map(p=>p.share))];
+const shareList=(ip,win)=>shares().map(n=>`<div class="share">${win?`\\\\${esc(ip)}\\`:`smb://${esc(ip)}/`}${esc(n)}</div>`).join('');
 function renderFiles(){const ip=(S.ip4||'').split('/')[0];
- $('files').innerHTML=S.smb?`<h3>Dateien im Netzwerk</h3><div class="row" style="gap:16px;align-items:flex-start"><div class="sp1" style="min-width:230px"><div class="k">Windows: in die Explorer-Adresszeile</div><div class="share">\\\\${esc(ip)}\\data</div></div>
-  <div class="sp1" style="min-width:230px"><div class="k">Mac: Finder, Gehe zu, Mit Server verbinden · Linux</div><div class="share">smb://${esc(ip)}/data</div></div></div><p class="hint">Benutzer admin, Passwort wie in der Weboberfläche.</p>`
-  :`<h3>Dateien im Netzwerk</h3><div class="row"><span class="k sp1">Die Datenplatte ist noch nicht als Netzlaufwerk freigegeben.</span><button class="p" onclick="wizOpen(2)">Jetzt einrichten</button></div>`}
+ setH('files',S.smb?`<h3>Dateien im Netzwerk</h3><div class="row" style="gap:16px;align-items:flex-start"><div class="sp1" style="min-width:230px"><div class="k">Windows: in die Explorer-Adresszeile</div>${shareList(ip,1)}</div>
+  <div class="sp1" style="min-width:230px"><div class="k">Mac: Finder, Gehe zu, Mit Server verbinden · Linux</div>${shareList(ip)}</div></div><p class="hint">Benutzer admin, Passwort wie in der Weboberfläche. Als Laufwerk einbinden: im Explorer Rechtsklick auf die Freigabe, „Netzlaufwerk verbinden“. Weitere Platten unter Speicher freigeben.</p>`
+  :`<h3>Dateien im Netzwerk</h3><div class="row"><span class="k sp1">Die Datenplatte ist noch nicht als Netzlaufwerk freigegeben.</span><button class="p" onclick="wizOpen(2)">Jetzt einrichten</button></div>`)}
 /* --- Einrichtungsassistent --- */
 let WS=0,WD={},WR=0;const PT=['ext2','ext3','ext4','vfat','exfat','ntfs','xfs','btrfs'],PWOK=/^[ -&(-~]+$/;
 const wparts=()=>S.disks.flatMap(d=>d.parts.filter(p=>PT.includes(p.type)).map(p=>({...p,model:d.model})));
