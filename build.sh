@@ -59,7 +59,7 @@ fetch https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$
 fetch https://download.samba.org/pub/rsync/src/rsync-$RS_VER.tar.gz rs.tar.gz
 [ -d rsync-$RS_VER ] || tar xzf rs.tar.gz
 ( cd rsync-$RS_VER
-  [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --disable-md2man --disable-iconv --disable-acl-support --disable-xattr-support --with-included-popt --with-included-zlib CFLAGS=-Os LDFLAGS=-static
+  [ -f Makefile ] || ./configure -q --host=${CROSS%-} --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --disable-md2man --disable-iconv --disable-idn --disable-acl-support --disable-xattr-support --with-included-popt --with-included-zlib CFLAGS=-Os LDFLAGS=-static
   make -s -j"$J" rsync; ${CROSS}strip rsync )
 
 # --- Root-Dateisystem ---
